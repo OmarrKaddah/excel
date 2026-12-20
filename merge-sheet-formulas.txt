@@ -1,38 +1,36 @@
-MERGE SHEET FORMULAS (Excel 365 / 2021)
-=======================================
+MERGE SHEET FORMULAS (Excel 365 / 2021)  -  v2, covers all 3 schedules
+=====================================================================
 
 Goal: build a "Merge" tab that turns the deal rows on "Sales Sheet" into one
 flat table (one row per deal) so Word mail merge can read it.
 
-Assumptions (from the Sales Sheet layout):
-  B3:B... = Notional Amount
-  C3:C... = Maturity Date
-  D3:D... = Client Rate
-  S15     = Client Name
-  S16     = Client RIM
+Cell map (Sales Sheet):
+  B3:B... = Notional Amount        (per deal)
+  C3:C... = Maturity Date          (per deal)
+  D3:D... = Client Rate            (per deal)
+  S2      = Value Date             (same for all deals)
+  S15     = Client Name            (same for all deals)
+  S16     = Client RIM             (same for all deals)
+  S17     = Client EGP account no. (same for all deals)
+  S18     = Client USD account no. (same for all deals)
+
+Click each of these cells once to confirm the address before relying on it.
+
+Merge sheet columns (A to J):
+  Notional | MaturityDate | ClientRate | SettlementDate | ClientName | RIM | RefNo | ValueDate | EGPAcc | USDAcc
 
 ----------------------------------------------------------------------
 OPTION A - Auto-growing (no dragging, no IFs)
 ----------------------------------------------------------------------
 
 1) Create a new tab named: Merge
-
-2) Type these headers in row 1, columns A to G:
-
-   A1: Notional
-   B1: MaturityDate
-   C1: ClientRate
-   D1: SettlementDate
-   E1: ClientName
-   F1: RIM
-   G1: RefNo
-
+2) Type the 10 headers above in row 1, A1 to J1.
 3) In row 2 only, paste ONE formula per column and press Enter:
 
    A2:
    =FILTER('Sales Sheet'!B3:D200,'Sales Sheet'!B3:B200<>"")
 
-   (This one formula fills A, B and C for every deal by itself.)
+   (fills A, B and C for every deal)
 
    D2:
    =WORKDAY.INTL(INDEX(A2#,,2),-2,7)
@@ -46,21 +44,28 @@ OPTION A - Auto-growing (no dragging, no IFs)
    G2:
    =F2#&"-"&TEXT(SEQUENCE(ROWS(A2#)),"00")
 
+   H2:
+   =EXPAND('Sales Sheet'!S2,ROWS(A2#),1,'Sales Sheet'!S2)
+
+   I2:
+   =EXPAND('Sales Sheet'!S17,ROWS(A2#),1,'Sales Sheet'!S17)
+
+   J2:
+   =EXPAND('Sales Sheet'!S18,ROWS(A2#),1,'Sales Sheet'!S18)
+
 Notes:
- - Do not type anything in the cells under or beside these formulas, or
-   Excel shows #SPILL!.
- - The 7 in WORKDAY.INTL means a Friday/Saturday weekend. To skip bank
-   holidays, add a holiday range as a 4th argument, e.g.
-   =WORKDAY.INTL(INDEX(A2#,,2),-2,7,Holidays!A:A)
- - Column C on the Sales Sheet must contain real dates, not text.
+ - Keep the cells under and beside these formulas empty, or Excel shows #SPILL!.
+ - The 7 in WORKDAY.INTL = Friday/Saturday weekend. To skip bank holidays add a
+   holiday range as a 4th argument: =WORKDAY.INTL(INDEX(A2#,,2),-2,7,Holidays!A:A)
+ - Column C on the Sales Sheet must hold real dates, not text.
  - Raise 200 if you will ever have more than ~200 deals.
 
 ----------------------------------------------------------------------
-OPTION B - Plain version (copy the row down for each deal)
+OPTION B - Plain version (copy the row down once per deal)
 ----------------------------------------------------------------------
 
-Headers in row 1, columns A to G:
-   RefNo | ClientName | RIM | Notional | MaturityDate | SettlementDate | ClientRate
+Headers in row 1, A to J:
+   RefNo | ClientName | RIM | Notional | MaturityDate | SettlementDate | ClientRate | ValueDate | EGPAcc | USDAcc
 
 Row 2 formulas (Merge row 2 reads Sales Sheet row 3):
 
@@ -71,33 +76,56 @@ Row 2 formulas (Merge row 2 reads Sales Sheet row 3):
    B2:  ='Sales Sheet'!$S$15
    C2:  ='Sales Sheet'!$S$16
    A2:  =C2&"-"&TEXT(ROW()-1,"00")
+   H2:  ='Sales Sheet'!$S$2
+   I2:  ='Sales Sheet'!$S$17
+   J2:  ='Sales Sheet'!$S$18
 
-Select A2:G2 and drag down so there is one row per deal
-(9 deals = rows 2 to 10). Add one more row by copying down
-whenever you add a deal.
+Select A2:J2 and drag down: one row per deal (9 deals = rows 2 to 10).
 
 ----------------------------------------------------------------------
-WORD SIDE
+WORD SIDE (one template, 3 schedules -> each deal gets all 3 pages)
 ----------------------------------------------------------------------
 
-Mailings > Select Recipients > Use an Existing List > pick the workbook >
-choose the Merge sheet (tick "First row of data contains column headers").
+Mailings > Select Recipients > Use an Existing List > the workbook >
+the Merge sheet (tick "First row of data contains column headers").
 
-Insert Merge Fields at each highlighted placeholder, then press Alt+F9 to
+Replace each highlighted note with Insert Merge Field, then press Alt+F9 to
 add format switches:
 
-   Dates:     \@ "dd MMMM yyyy"
-   Notional:  \# "#,##0"
-   Rate:      \# "0.0000"
+   Dates:       \@ "dd MMMM yyyy"
+   Notional:    \# "#,##0"
+   Rate/Price:  \# "0.0000"
+   Account nos: \# "0"   (only if they show with commas or E+)
 
-Field mapping:
-   From            -> ClientName
-   Rim No          -> RIM
-   Ref No          -> RefNo
-   Date (T-2)      -> SettlementDate
-   Purchase price  -> ClientRate
-   Notional amount -> Notional
-   Pay on          -> MaturityDate
+SCHEDULE 1(a) - Offer to Purchase
+   From                              -> ClientName
+   Rim No                            -> RIM
+   Ref No                            -> RefNo
+   Date: Settlement date             -> SettlementDate
+   purchase price (Column D)         -> ClientRate
+   Notional Amount (Column B)        -> Notional
+   pay ... to the Bank on (Col C)    -> MaturityDate
+   Debit EGP A/C No. (S17)           -> EGPAcc
+   Credit USD A/C No. (S18)          -> USDAcc
 
-Finish & Merge > Edit Individual Documents > All  (one letter per deal).
+SCHEDULE 2(a) - Acceptance of Offer to Purchase
+   To                                -> ClientName
+   Rim No                            -> RIM
+   Ref No                            -> RefNo
+   Date                              -> MaturityDate
+   Your offer letter dated [..]      -> SettlementDate
+   currency is in our possession at  -> MaturityDate
+
+SCHEDULE 3 - Form of Unilateral Promise to Purchase
+   From                              -> ClientName
+   Ref No                            -> RefNo
+   Date (Value Date, S2)             -> ValueDate
+   purchase [Notional Amount]        -> Notional
+   on or between [maturity date]     -> MaturityDate
+   for a price of [Column D]         -> ClientRate
+   Debit EGP A/C No. (S17)           -> EGPAcc
+   Credit USD A/C No. (S18)          -> USDAcc
+
+Finish & Merge > Edit Individual Documents > All
+(9 deals x 3 schedules = 27 pages, in deal order).
 Save the workbook before merging so Word reads the latest values.
