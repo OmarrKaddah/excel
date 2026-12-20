@@ -1,4 +1,3 @@
-Attribute VB_Name = "BuildMergeSheet"
 Option Explicit
 
 ' Builds a formatted "Merge" sheet from "Sales Sheet" for the Word mail merge.
