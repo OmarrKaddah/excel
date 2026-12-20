@@ -1,0 +1,103 @@
+MERGE SHEET FORMULAS (Excel 365 / 2021)
+=======================================
+
+Goal: build a "Merge" tab that turns the deal rows on "Sales Sheet" into one
+flat table (one row per deal) so Word mail merge can read it.
+
+Assumptions (from the Sales Sheet layout):
+  B3:B... = Notional Amount
+  C3:C... = Maturity Date
+  D3:D... = Client Rate
+  S15     = Client Name
+  S16     = Client RIM
+
+----------------------------------------------------------------------
+OPTION A - Auto-growing (no dragging, no IFs)
+----------------------------------------------------------------------
+
+1) Create a new tab named: Merge
+
+2) Type these headers in row 1, columns A to G:
+
+   A1: Notional
+   B1: MaturityDate
+   C1: ClientRate
+   D1: SettlementDate
+   E1: ClientName
+   F1: RIM
+   G1: RefNo
+
+3) In row 2 only, paste ONE formula per column and press Enter:
+
+   A2:
+   =FILTER('Sales Sheet'!B3:D200,'Sales Sheet'!B3:B200<>"")
+
+   (This one formula fills A, B and C for every deal by itself.)
+
+   D2:
+   =WORKDAY.INTL(INDEX(A2#,,2),-2,7)
+
+   E2:
+   =EXPAND('Sales Sheet'!S15,ROWS(A2#),1,'Sales Sheet'!S15)
+
+   F2:
+   =EXPAND('Sales Sheet'!S16,ROWS(A2#),1,'Sales Sheet'!S16)
+
+   G2:
+   =F2#&"-"&TEXT(SEQUENCE(ROWS(A2#)),"00")
+
+Notes:
+ - Do not type anything in the cells under or beside these formulas, or
+   Excel shows #SPILL!.
+ - The 7 in WORKDAY.INTL means a Friday/Saturday weekend. To skip bank
+   holidays, add a holiday range as a 4th argument, e.g.
+   =WORKDAY.INTL(INDEX(A2#,,2),-2,7,Holidays!A:A)
+ - Column C on the Sales Sheet must contain real dates, not text.
+ - Raise 200 if you will ever have more than ~200 deals.
+
+----------------------------------------------------------------------
+OPTION B - Plain version (copy the row down for each deal)
+----------------------------------------------------------------------
+
+Headers in row 1, columns A to G:
+   RefNo | ClientName | RIM | Notional | MaturityDate | SettlementDate | ClientRate
+
+Row 2 formulas (Merge row 2 reads Sales Sheet row 3):
+
+   D2:  ='Sales Sheet'!B3
+   E2:  ='Sales Sheet'!C3
+   G2:  ='Sales Sheet'!D3
+   F2:  =WORKDAY.INTL(E2,-2,7)
+   B2:  ='Sales Sheet'!$S$15
+   C2:  ='Sales Sheet'!$S$16
+   A2:  =C2&"-"&TEXT(ROW()-1,"00")
+
+Select A2:G2 and drag down so there is one row per deal
+(9 deals = rows 2 to 10). Add one more row by copying down
+whenever you add a deal.
+
+----------------------------------------------------------------------
+WORD SIDE
+----------------------------------------------------------------------
+
+Mailings > Select Recipients > Use an Existing List > pick the workbook >
+choose the Merge sheet (tick "First row of data contains column headers").
+
+Insert Merge Fields at each highlighted placeholder, then press Alt+F9 to
+add format switches:
+
+   Dates:     \@ "dd MMMM yyyy"
+   Notional:  \# "#,##0"
+   Rate:      \# "0.0000"
+
+Field mapping:
+   From            -> ClientName
+   Rim No          -> RIM
+   Ref No          -> RefNo
+   Date (T-2)      -> SettlementDate
+   Purchase price  -> ClientRate
+   Notional amount -> Notional
+   Pay on          -> MaturityDate
+
+Finish & Merge > Edit Individual Documents > All  (one letter per deal).
+Save the workbook before merging so Word reads the latest values.
