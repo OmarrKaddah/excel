@@ -1,0 +1,48 @@
+let
+    // >>> EDIT THIS: folder that holds all client workbooks (keep the trailing \)
+    FolderPath = "C:\Users\YOU\Desktop\Clients\",
+
+    Files = Folder.Files(FolderPath),
+    Clients = Table.SelectRows(Files, each
+        ([Extension] = ".xlsx" or [Extension] = ".xlsm")
+        and not Text.StartsWith([Name], "~$")),
+
+    ReadClient = (path as text, fileName as text) as table =>
+        let
+            Book  = Excel.Workbook(File.Contents(path), null, true),
+            Sheet = Book{[Item = "Sales Sheet", Kind = "Sheet"]}[Data],
+            Cell  = (col as text, row as number) => Table.Column(Sheet, col){row - 1},
+
+            Deals0 = Table.SelectColumns(Table.Skip(Sheet, 2), {"Column2", "Column3", "Column4"}),
+            Deals1 = Table.SelectRows(Deals0, each Value.Is([Column2], type number)),
+            Deals2 = Table.RenameColumns(Deals1,
+                {{"Column2", "Notional"}, {"Column3", "MaturityDate"}, {"Column4", "ClientRate"}}),
+            Deals3 = Table.AddIndexColumn(Deals2, "DealNo", 1, 1),
+
+            A = Table.AddColumn(Deals3, "ClientName", each Cell("Column19", 15)),
+            B = Table.AddColumn(A, "RIM",       each Cell("Column19", 16)),
+            C = Table.AddColumn(B, "EGPAcc",    each Cell("Column19", 17)),
+            D = Table.AddColumn(C, "USDAcc",    each Cell("Column19", 18)),
+            E = Table.AddColumn(D, "ValueDate", each Cell("Column19", 2)),
+            F = Table.AddColumn(E, "SourceFile", each fileName, type text),
+
+            Typed = Table.TransformColumns(F, {
+                {"ClientName",   Text.From, type text},
+                {"RIM",          Text.From, type text},
+                {"EGPAcc",       Text.From, type text},
+                {"USDAcc",       Text.From, type text},
+                {"MaturityDate", Date.From, type date},
+                {"ValueDate",    Date.From, type date},
+                {"Notional",     each _,    type number},
+                {"ClientRate",   each _,    type number}
+            })
+        in
+            Typed,
+
+    WithData = Table.AddColumn(Clients, "Data", each ReadClient([Folder Path] & [Name], [Name])),
+    Combined = Table.Combine(WithData[Data]),
+    Ordered  = Table.ReorderColumns(Combined,
+        {"ClientName", "RIM", "DealNo", "Notional", "MaturityDate", "ClientRate",
+         "ValueDate", "EGPAcc", "USDAcc", "SourceFile"})
+in
+    Ordered
