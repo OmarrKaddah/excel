@@ -1,0 +1,106 @@
+ONE MASTER WORKBOOK THAT PULLS EVERY CLIENT FILE  (Power Query, Excel 365)
+=========================================================================
+
+Result: a single "Deals" table with one row per deal for ALL clients.
+Word mail merge reads that one table. No Merge sheet in each client file.
+
+Requirements for the client files:
+  - Sheet is named exactly: Sales Sheet
+  - Same layout in every file:
+      B3:D...  Notional / Maturity Date / Client Rate (one row per deal)
+      S2 Value Date, S15 Client Name, S16 RIM, S17 EGP acc, S18 USD acc
+  - Saved (Power Query reads saved values, not unsaved edits)
+
+----------------------------------------------------------------------
+SETUP (once)
+----------------------------------------------------------------------
+1) Put all client workbooks in ONE folder, e.g. C:\Users\YOU\Desktop\Clients\
+   Keep the master workbook OUTSIDE that folder.
+
+2) Create a new workbook (the master). Data > Get Data > From Other Sources >
+   Blank Query > Advanced Editor. Delete what is there, paste the code below,
+   change FolderPath, click Done, then Close & Load.
+
+3) On the master, add a tab named Holidays: header in A1, Egypt + US holiday
+   dates from A2 down.
+
+4) Right next to the loaded Deals table add two calculated columns
+   (type the formula in the first empty cell of a new column; Excel fills it):
+
+   Header: SettlementDate
+   =WORKDAY.INTL([@MaturityDate],-2,"0000111",Holidays!$A$2:$A$300)
+
+   Header: RefNo
+   =[@RIM]&"-"&TEXT([@DealNo],"00")
+
+   Then Data > Queries & Connections > right-click the query > Properties and
+   tick "Fill down formulas in columns adjacent to data".
+
+5) Word: Mailings > Select Recipients > Use an Existing List > the master
+   workbook > the Deals table. In Edit Recipient List use Filter to pick one
+   client (ClientName equals ...) or merge everyone at once.
+
+Whenever a client file changes: save it, open the master, Data > Refresh All,
+save the master, then run the merge.
+
+----------------------------------------------------------------------
+POWER QUERY CODE (M)
+----------------------------------------------------------------------
+let
+    // >>> EDIT THIS: folder that holds all client workbooks (keep the trailing \)
+    FolderPath = "C:\Users\YOU\Desktop\Clients\",
+
+    Files = Folder.Files(FolderPath),
+    Clients = Table.SelectRows(Files, each
+        ([Extension] = ".xlsx" or [Extension] = ".xlsm")
+        and not Text.StartsWith([Name], "~$")),
+
+    ReadClient = (path as text, fileName as text) as table =>
+        let
+            Book  = Excel.Workbook(File.Contents(path), null, true),
+            Sheet = Book{[Item = "Sales Sheet", Kind = "Sheet"]}[Data],
+            Cell  = (col as text, row as number) => Table.Column(Sheet, col){row - 1},
+
+            Deals0 = Table.SelectColumns(Table.Skip(Sheet, 2), {"Column2", "Column3", "Column4"}),
+            Deals1 = Table.SelectRows(Deals0, each Value.Is([Column2], type number)),
+            Deals2 = Table.RenameColumns(Deals1,
+                {{"Column2", "Notional"}, {"Column3", "MaturityDate"}, {"Column4", "ClientRate"}}),
+            Deals3 = Table.AddIndexColumn(Deals2, "DealNo", 1, 1),
+
+            A = Table.AddColumn(Deals3, "ClientName", each Cell("Column19", 15)),
+            B = Table.AddColumn(A, "RIM",       each Cell("Column19", 16)),
+            C = Table.AddColumn(B, "EGPAcc",    each Cell("Column19", 17)),
+            D = Table.AddColumn(C, "USDAcc",    each Cell("Column19", 18)),
+            E = Table.AddColumn(D, "ValueDate", each Cell("Column19", 2)),
+            F = Table.AddColumn(E, "SourceFile", each fileName, type text),
+
+            Typed = Table.TransformColumns(F, {
+                {"ClientName",   Text.From, type text},
+                {"RIM",          Text.From, type text},
+                {"EGPAcc",       Text.From, type text},
+                {"USDAcc",       Text.From, type text},
+                {"MaturityDate", Date.From, type date},
+                {"ValueDate",    Date.From, type date},
+                {"Notional",     each _,    type number},
+                {"ClientRate",   each _,    type number}
+            })
+        in
+            Typed,
+
+    WithData = Table.AddColumn(Clients, "Data", each ReadClient([Folder Path] & [Name], [Name])),
+    Combined = Table.Combine(WithData[Data]),
+    Ordered  = Table.ReorderColumns(Combined,
+        {"ClientName", "RIM", "DealNo", "Notional", "MaturityDate", "ClientRate",
+         "ValueDate", "EGPAcc", "USDAcc", "SourceFile"})
+in
+    Ordered
+
+----------------------------------------------------------------------
+NOTES
+----------------------------------------------------------------------
+ - Column numbers: A=Column1, B=Column2, C=Column3, D=Column4, ... S=Column19.
+ - Cell("Column19", 15) means cell S15 (column S, row 15).
+ - If one client file has a different layout or a different sheet name, the
+   refresh shows an error for that file. Fix or move that file out of the folder.
+ - To also pull Buy/Sell (the "Way / Side for ADIB" cell), add one more
+   Table.AddColumn line with that cell's address, then filter on it in Word.

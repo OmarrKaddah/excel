@@ -131,3 +131,36 @@ SCHEDULE 3 - Form of Unilateral Promise to Purchase
 Finish & Merge > Edit Individual Documents > All
 (9 deals x 3 schedules = 27 pages, in deal order).
 Save the workbook before merging so Word reads the latest values.
+
+----------------------------------------------------------------------
+SELL VERSION (Offer to Sell / Acceptance of Offer to Sell / Promise to Sell)
+----------------------------------------------------------------------
+Same Merge sheet, same fields. Only the account lines swap places.
+
+SCHEDULE 1 - Offer to Sell
+   From                              -> ClientName
+   Rim No                            -> RIM
+   Ref No                            -> RefNo
+   Date: Settlement date             -> SettlementDate
+   sell price (Column D)             -> ClientRate
+   Notional Amount (Column B)        -> Notional
+   pay ... to the Bank on (Col C)    -> MaturityDate
+   Debit USD A/C No. (S18)           -> USDAcc
+   Credit EGP A/C No. (S17)          -> EGPAcc
+
+SCHEDULE 2(a) - Acceptance of Offer to Sell   (same as the purchase version)
+   To -> ClientName | Rim No -> RIM | Ref No -> RefNo | Date -> MaturityDate
+   offer letter dated -> SettlementDate | in our possession at -> MaturityDate
+
+SCHEDULE 3 - Form of Unilateral Promise to Sell
+   From -> ClientName | Ref No -> RefNo | Date -> ValueDate
+   sell [Notional] -> Notional | on or between [maturity] -> MaturityDate
+   for a price of [Column D] -> ClientRate
+   Debit USD A/C No. (S18) -> USDAcc
+   Credit EGP A/C No. (S17) -> EGPAcc
+
+Which template: the Offer to Purchase template is the client BUYING USD (ADIB sells);
+the Offer to Sell template is the client SELLING USD (ADIB buys). Check the
+"Way / Side for ADIB" cell on the Sales Sheet to pick one per client.
+
+For many clients in one go, see AllClients-PowerQuery.txt.
