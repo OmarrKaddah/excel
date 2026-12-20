@@ -1,0 +1,7 @@
+let
+    Files = Folder.Files("C:\YOUR\REAL\FOLDER\"),
+    First = Files{0},
+    Book  = Excel.Workbook(File.Contents(First[Folder Path] & First[Name]), null, true),
+    Sheet = Book{[Item = "Sales Sheet", Kind = "Sheet"]}[Data]
+in
+    Sheet
