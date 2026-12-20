@@ -38,7 +38,7 @@ Sub BuildMergeSheet()
 
     ' ---- formulas (row 2 only, they spill down by themselves) ----
     ws.Range("A2").Formula2 = "=FILTER(" & SRC & "B3:D200," & SRC & "B3:B200<>"""")"
-    ws.Range("D2").Formula2 = "=WORKDAY.INTL(INDEX(A2#,,2),-2,7)"
+    ws.Range("D2").Formula2 = "=WORKDAY.INTL(INDEX(A2#,,2)+0,-2,7)"
     ws.Range("E2").Formula2 = "=EXPAND(" & SRC & "S15,ROWS(A2#),1," & SRC & "S15)"
     ws.Range("F2").Formula2 = "=EXPAND(" & SRC & "S16,ROWS(A2#),1," & SRC & "S16)"
     ws.Range("G2").Formula2 = "=F2#&""-""&TEXT(SEQUENCE(ROWS(A2#)),""00"")"
