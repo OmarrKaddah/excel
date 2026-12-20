@@ -18,6 +18,20 @@ Sub BuildMergeSheet()
 
     Set wb = ActiveWorkbook
 
+    ' Holidays sheet (Egypt + US holiday dates go in column A)
+    Dim hs As Worksheet
+    On Error Resume Next
+    Set hs = wb.Worksheets("Holidays")
+    On Error GoTo 0
+    If hs Is Nothing Then
+        Set hs = wb.Worksheets.Add(After:=wb.Worksheets(wb.Worksheets.Count))
+        hs.Name = "Holidays"
+        hs.Range("A1").Value = "Holiday date (Egypt + US)"
+        hs.Range("A1").Font.Bold = True
+        hs.Columns("A").ColumnWidth = 26
+        hs.Range("A2:A300").NumberFormat = "dd-mmm-yyyy"
+    End If
+
     On Error Resume Next
     Set ws = wb.Worksheets("Merge")
     On Error GoTo 0
@@ -38,7 +52,7 @@ Sub BuildMergeSheet()
 
     ' ---- formulas (row 2 only, they spill down by themselves) ----
     ws.Range("A2").Formula2 = "=FILTER(" & SRC & "B3:D200," & SRC & "B3:B200<>"""")"
-    ws.Range("D2").Formula2 = "=WORKDAY.INTL(INDEX(A2#,,2)+0,-2,7)"
+    ws.Range("D2").Formula2 = "=WORKDAY.INTL(INDEX(A2#,,2)+0,-2,""0000111"",Holidays!$A$2:$A$300)"
     ws.Range("E2").Formula2 = "=EXPAND(" & SRC & "S15,ROWS(A2#),1," & SRC & "S15)"
     ws.Range("F2").Formula2 = "=EXPAND(" & SRC & "S16,ROWS(A2#),1," & SRC & "S16)"
     ws.Range("G2").Formula2 = "=F2#&""-""&TEXT(SEQUENCE(ROWS(A2#)),""00"")"
