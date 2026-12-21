@@ -17,7 +17,7 @@ Option Explicit
 
 ' ---- settings you may change ---------------------------------------
 Private Const SETTLE_DAYS_BACK As Long = 2         ' T-2
-Private Const MAKE_PDF As Boolean = False          ' also save a PDF of each letter
+Private Const MAKE_PDF As Boolean = True          ' also save a PDF of each letter
 Private Const NUM_FORMAT As String = "#,##0"       ' Notional
 Private Const RATE_FORMAT As String = "0.0000"     ' Client Rate / price
 
@@ -513,7 +513,7 @@ End Function
 ' wording says (Cell S15 -> client name, Column D -> rate, ...).
 Private Sub FillHighlighted(ByVal doc As Object, ByRef d As Deal)
     Dim rng As Object, t As String, u As String, v As String, p As Long
-    Dim isAcc As Boolean, guard As Long, st0 As Long
+    Dim isAcc As Boolean, guard As Long, st0 As Long, vs As Long, vEnd As Long
 
     Set rng = doc.Content
     With rng.Find
@@ -565,11 +565,22 @@ Private Sub FillHighlighted(ByVal doc As Object, ByRef d As Deal)
         End If
 
         st0 = rng.Start
-        ' account placeholders: the whole highlighted text becomes just the number
+        vs = rng.Start
+        If isAcc Then
+            p = InStr(u, "X IN CELL")
+            If p > 0 Then
+                rng.SetRange rng.Start + p - 1, rng.End
+                vs = rng.Start
+            End If
+        End If
         rng.Text = v
-        rng.SetRange st0, rng.End           ' whole placeholder incl. the label
+        vEnd = rng.End
+        rng.SetRange st0, vEnd              ' whole placeholder incl. the label
         rng.HighlightColorIndex = 0
         rng.Font.Color = -16777216
+        rng.Font.Bold = False
+        rng.SetRange vs, vEnd               ' the filled-in value in bold
+        rng.Font.Bold = True
 nxt:
         rng.Collapse 0
         With rng.Find
@@ -590,9 +601,8 @@ End Sub
 Private Function FmtDate(ByVal d As Date) As String
     Dim m As Variant
     If d = 0 Then Exit Function
-    m = Array("January", "February", "March", "April", "May", "June", "July", _
-              "August", "September", "October", "November", "December")
-    FmtDate = Right$("0" & Day(d), 2) & " " & m(Month(d) - 1) & " " & Year(d)
+    m = Array("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    FmtDate = Right$("0" & Day(d), 2) & "-" & m(Month(d) - 1) & "-" & Year(d)
 End Function
 
 Private Function SafeName(ByVal s As String) As String
