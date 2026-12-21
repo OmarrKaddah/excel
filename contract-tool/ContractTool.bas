@@ -714,16 +714,16 @@ Private Function FmtDate(ByVal d As Date) As String
     FmtDate = Right$("0" & Day(d), 2) & "-" & m(Month(d) - 1) & "-" & Year(d)
 End Function
 
-' Letter file name, e.g.
-'   Acme Trading - Offer to Sell - USD 400,000 - Maturity 01-Feb-2027 - Ref 1428291-02
+' Letter file name: client name + maturity date, e.g.  Acme Trading - 01-Feb-2027
 Private Function LetterName(ByRef d As Deal, ByVal kind As String) As String
     Dim s As String
     s = Trim$(d.ClientName)
     If s = "" Then s = "Client " & d.RIM
-    s = s & " - " & kind
-    If d.Notional > 0 Then s = s & " - USD " & Format$(d.Notional, "#,##0")
-    If d.HasMat Then s = s & " - Maturity " & FmtDate(d.MaturityDate)
-    s = s & " - Ref " & d.RefNo
+    If d.HasMat Then
+        s = s & " - " & FmtDate(d.MaturityDate)
+    Else
+        s = s & " - Ref " & d.RefNo
+    End If
     LetterName = SafeName(s)
 End Function
 
