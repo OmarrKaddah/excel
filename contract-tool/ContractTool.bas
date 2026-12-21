@@ -17,6 +17,8 @@ Option Explicit
 
 ' ---- settings you may change ---------------------------------------
 Private Const SETTLE_DAYS_BACK As Long = 2         ' T-2
+' ADIB buys USD  -> client sells -> 'Offer to Sell' template (True).  Set False to flip.
+Private Const ADIB_BUY_USES_SELL_TEMPLATE As Boolean = True
 Private Const MAKE_PDF As Boolean = True          ' also save a PDF of each letter
 Private Const NUM_FORMAT As String = "#,##0"       ' Notional
 Private Const RATE_FORMAT As String = "0.0000"     ' Client Rate / price
@@ -36,6 +38,8 @@ Private Type Deal
     SourceFile As String
     HasRate As Boolean
     HasMat As Boolean
+    Side As String          ' what ADIB does, from the sheet: BUY / SELL
+    UseBuyTpl As Boolean    ' True = Offer to Purchase template, False = Offer to Sell
 End Type
 
 Private mDeals() As Deal
@@ -49,7 +53,7 @@ Private mOldSec As Long
 ' ====================================================================
 Public Sub RunContractTool()
     Dim clientFolder As String, outFolder As String, tplPath As String
-    Dim isBuy As Boolean, ans As VbMsgBoxResult
+    Dim tplBuy As String, tplSell As String
     Dim masterPath As String, made As Long, i As Long
     Dim outPath As String, problem As String, kind As String
     Dim wd As Object
@@ -60,16 +64,10 @@ Public Sub RunContractTool()
     clientFolder = PickFolder("Select the folder that contains the client Excel files")
     If clientFolder = "" Then Exit Sub
 
-    ans = MsgBox("Which letters do you want to create?" & vbCrLf & vbCrLf & _
-                 "YES  =  BUY   (Offer to Purchase)" & vbCrLf & _
-                 "NO   =  SELL  (Offer to Sell)", _
-                 vbYesNoCancel + vbQuestion, "Buy or Sell")
-    If ans = vbCancel Then Exit Sub
-    isBuy = (ans = vbYes)
-    If isBuy Then kind = "Offer to Purchase" Else kind = "Offer to Sell"
-
-    tplPath = GetTemplatePath(isBuy)
-    If tplPath = "" Then Exit Sub
+    tplBuy = GetTemplatePath(True)
+    If tplBuy = "" Then Exit Sub
+    tplSell = GetTemplatePath(False)
+    If tplSell = "" Then Exit Sub
 
     LoadHolidays
     If mHolidays.Count = 0 Then
@@ -83,7 +81,8 @@ Public Sub RunContractTool()
 
     mLog = "": mCount = 0: Erase mDeals
     AddLog "Client folder: " & clientFolder
-    AddLog "Template: " & tplPath & "  (" & kind & ")"
+    AddLog "Buy template: " & tplBuy
+    AddLog "Sell template: " & tplSell
 
     ReadAllClients clientFolder
 
@@ -98,7 +97,7 @@ Public Sub RunContractTool()
     AddLog "Master workbook: " & masterPath
 
     If MsgBox(mCount & " deal(s) found." & vbCrLf & vbCrLf & _
-              "Create " & mCount & " Word file(s) (" & kind & ") now?", _
+              "Create " & mCount & " Word file(s) now?", _
               vbOKCancel + vbQuestion, "Ready") = vbCancel Then
         WriteLog outFolder
         GoTo cleanup
@@ -110,6 +109,11 @@ Public Sub RunContractTool()
 
     For i = 1 To mCount
         Application.StatusBar = "Creating letter " & i & " of " & mCount & " ..."
+        If mDeals(i).UseBuyTpl Then
+            kind = "Offer to Purchase": tplPath = tplBuy
+        Else
+            kind = "Offer to Sell": tplPath = tplSell
+        End If
         outPath = outFolder & "\" & SafeName(mDeals(i).ClientName & " - " & mDeals(i).RefNo & " - " & kind) & ".docx"
         problem = MakeOneLetter(wd, tplPath, mDeals(i), outPath)
         If problem = "" Then
@@ -320,6 +324,7 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
     Dim vDate As Date
     Dim r As Long, lastRow As Long, n As Long
     Dim vN As Variant, vM As Variant, vR As Variant, dM As Double
+    Dim side As String, useBuyTpl As Boolean
     Dim d As Deal
 
     On Error GoTo fail
@@ -352,6 +357,16 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
     End If
 
     cName = AsText(RightOf(ws, "Client Name*"))
+    side = UCase$(AsText(RightOf(ws, "Way*")))
+    If InStr(side, "BUY") > 0 And InStr(side, "SELL") = 0 Then
+        side = "BUY"
+    ElseIf InStr(side, "SELL") > 0 And InStr(side, "BUY") = 0 Then
+        side = "SELL"
+    Else
+        AddLog fileName & ": WARNING Way/Side not readable - its deals are skipped (cannot choose a template)"
+        GoTo done
+    End If
+    useBuyTpl = ((side = "BUY") <> ADIB_BUY_USES_SELL_TEMPLATE)
     rim = AsText(RightOf(ws, "Client RIM*"))
     egp = AsText(RightOf(ws, "Client EGP acc*"))
     usd = AsText(RightOf(ws, "Client USD acc*"))
@@ -378,6 +393,8 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
         d.EGPAcc = egp
         d.USDAcc = usd
         d.SourceFile = fileName
+        d.Side = side
+        d.UseBuyTpl = useBuyTpl
         d.HasRate = ToNum(vR, d.ClientRate)
         d.HasMat = ToNum(vM, dM)
         If d.HasMat Then d.MaturityDate = CDate(dM) Else d.MaturityDate = 0
@@ -441,20 +458,20 @@ Private Function WriteMaster(ByVal outFolder As String) As String
     ws.Name = "Deals"
 
     heads = Array("ClientName", "RIM", "DealNo", "Notional", "MaturityDate", "ClientRate", _
-                  "ValueDate", "EGPAcc", "USDAcc", "SettlementDate", "RefNo", "SourceFile")
+                  "ValueDate", "EGPAcc", "USDAcc", "SettlementDate", "RefNo", "SourceFile", "WaySide")
     For i = 0 To UBound(heads)
         ws.Cells(1, i + 1).Value = heads(i)
     Next i
-    ws.Range("A1:L1").Font.Bold = True
-    ws.Range("A1:L1").Interior.Color = RGB(31, 56, 100)
-    ws.Range("A1:L1").Font.Color = vbWhite
+    ws.Range("A1:M1").Font.Bold = True
+    ws.Range("A1:M1").Interior.Color = RGB(31, 56, 100)
+    ws.Range("A1:M1").Font.Color = vbWhite
 
     ' text columns first, so long numbers stay as text
     For Each c In Array("A", "B", "H", "I", "K", "L")
         ws.Range(c & ":" & c).NumberFormat = "@"
     Next c
 
-    ReDim arr(1 To mCount, 1 To 12)
+    ReDim arr(1 To mCount, 1 To 13)
     For i = 1 To mCount
         arr(i, 1) = mDeals(i).ClientName
         arr(i, 2) = mDeals(i).RIM
@@ -468,15 +485,16 @@ Private Function WriteMaster(ByVal outFolder As String) As String
         If mDeals(i).HasMat Then arr(i, 10) = CDbl(mDeals(i).SettlementDate)
         arr(i, 11) = mDeals(i).RefNo
         arr(i, 12) = mDeals(i).SourceFile
+        arr(i, 13) = mDeals(i).Side
     Next i
-    ws.Range(ws.Cells(2, 1), ws.Cells(mCount + 1, 12)).Value2 = arr
+    ws.Range(ws.Cells(2, 1), ws.Cells(mCount + 1, 13)).Value2 = arr
 
     ws.Range("D:D").NumberFormat = "#,##0"
     ws.Range("F:F").NumberFormat = "0.0000"
     ws.Range("E:E").NumberFormat = "dd-mmm-yyyy"
     ws.Range("G:G").NumberFormat = "dd-mmm-yyyy"
     ws.Range("J:J").NumberFormat = "dd-mmm-yyyy"
-    ws.Columns("A:L").AutoFit
+    ws.Columns("A:M").AutoFit
 
     p = outFolder & "\Master_" & Format$(Now, "yyyymmdd_hhnn") & ".xlsx"
     Application.DisplayAlerts = False
