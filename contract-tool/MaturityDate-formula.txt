@@ -1,0 +1,15 @@
+MATURITY DATE FORMULA (Sales Sheet, column C)
+=============================================
+Put in C3 and fill down to C12. Value date is in S2, holidays are in the
+"Holidays" sheet (dates in column A, starting at A2).
+
+=IF($B3="","",WORKDAY.INTL(EDATE(DATE(YEAR($S$2),MONTH($S$2),1),IF(DAY($S$2)>15,1,0)+ROWS(C$3:C3))-1,1,"0000111",Holidays!$A$2:$A$500))
+
+How it works
+- Value date is rounded to the nearest month start (day 16 or later rounds up).
+  Example: 21-Oct-2026 -> 1-Nov-2026.
+- The first maturity skips one month: 1-Dec-2026. Next rows: 1-Jan, 1-Feb, 1-Mar ...
+- If the 1st is not a working day (Fri/Sat/Sun or a date in the Holidays sheet),
+  it moves forward to the next working day.
+- "0000111" = Mon-Thu are working days (Fri, Sat, Sun off).
+- To change the rounding cut-off, change the 15.
