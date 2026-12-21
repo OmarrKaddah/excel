@@ -52,22 +52,22 @@ Private mOldSec As Long
 '  MAIN
 ' ====================================================================
 Public Sub RunContractTool()
-    Dim clientFolder As String, outFolder As String, tplPath As String
-    Dim tplBuy As String, tplSell As String
+    frmContractTool.Show
+End Sub
+
+Public Sub Prog(ByVal msg As String, ByVal pct As Double)
+    On Error Resume Next
+    frmContractTool.SetProgress msg, pct
+End Sub
+
+Public Sub RunBatch(ByVal clientFolder As String, ByVal tplBuy As String, ByVal tplSell As String)
+    Dim outFolder As String, tplPath As String
     Dim masterPath As String, made As Long, i As Long
     Dim outPath As String, problem As String, kind As String
     Dim wd As Object
 
     mOldSec = Application.AutomationSecurity
     On Error GoTo fatal
-
-    clientFolder = PickFolder("Select the folder that contains the client Excel files")
-    If clientFolder = "" Then Exit Sub
-
-    tplBuy = GetTemplatePath(True)
-    If tplBuy = "" Then Exit Sub
-    tplSell = GetTemplatePath(False)
-    If tplSell = "" Then Exit Sub
 
     LoadHolidays
     If mHolidays.Count = 0 Then
@@ -84,6 +84,7 @@ Public Sub RunContractTool()
     AddLog "Buy template: " & tplBuy
     AddLog "Sell template: " & tplSell
 
+    Prog "Reading client files ...", 5
     ReadAllClients clientFolder
 
     If mCount = 0 Then
@@ -93,22 +94,16 @@ Public Sub RunContractTool()
     End If
 
     ComputeSettlementAndRef
+    Prog "Writing the master workbook ...", 30
     masterPath = WriteMaster(outFolder)
     AddLog "Master workbook: " & masterPath
-
-    If MsgBox(mCount & " deal(s) found." & vbCrLf & vbCrLf & _
-              "Create " & mCount & " Word file(s) now?", _
-              vbOKCancel + vbQuestion, "Ready") = vbCancel Then
-        WriteLog outFolder
-        GoTo cleanup
-    End If
 
     Set wd = CreateObject("Word.Application")
     wd.Visible = False
     wd.DisplayAlerts = 0
 
     For i = 1 To mCount
-        Application.StatusBar = "Creating letter " & i & " of " & mCount & " ..."
+        Prog "Creating letter " & i & " of " & mCount & " ...", 30 + 70 * (i - 1) / mCount
         If mDeals(i).UseBuyTpl Then
             kind = "Offer to Purchase": tplPath = tplBuy
         Else
@@ -126,6 +121,7 @@ Public Sub RunContractTool()
     Next i
 
     WriteLog outFolder
+    Prog "Done - " & made & " of " & mCount & " letter(s) created.", 100
     MsgBox made & " of " & mCount & " letter(s) created." & vbCrLf & vbCrLf & _
            "Folder:" & vbCrLf & outFolder & vbCrLf & vbCrLf & _
            "A log.txt with any warnings is in the same folder.", vbInformation, "Done"
@@ -151,7 +147,7 @@ End Sub
 ' ====================================================================
 '  DIALOG HELPERS
 ' ====================================================================
-Private Function PickFolder(ByVal title As String) As String
+Public Function PickFolder(ByVal title As String) As String
     Dim p As String
     With Application.FileDialog(4)          ' msoFileDialogFolderPicker
         .Title = title
@@ -164,35 +160,13 @@ Private Function PickFolder(ByVal title As String) As String
     PickFolder = p
 End Function
 
-Private Function GetTemplatePath(ByVal isBuy As Boolean) As String
-    Dim key As String, p As String, label As String
-    If isBuy Then
-        key = "BuyTemplate": label = "BUY (Offer to Purchase)"
-    Else
-        key = "SellTemplate": label = "SELL (Offer to Sell)"
-    End If
-
-    p = GetSetting("FXContractTool", "Paths", key, "")
-    If p <> "" Then
-        If Dir(p) <> "" Then
-            If MsgBox("Use this " & label & " template?" & vbCrLf & vbCrLf & p, _
-                      vbYesNo + vbQuestion, "Template") = vbYes Then
-                GetTemplatePath = p
-                Exit Function
-            End If
-        End If
-    End If
-
+Public Function PickTemplate(ByVal title As String) As String
     With Application.FileDialog(3)          ' msoFileDialogFilePicker
-        .Title = "Select the " & label & " Word template"
+        .Title = title
         .AllowMultiSelect = False
         .Filters.Clear
         .Filters.Add "Word documents", "*.docx;*.doc;*.dotx"
-        If .Show = -1 Then
-            p = .SelectedItems(1)
-            SaveSetting "FXContractTool", "Paths", key, p
-            GetTemplatePath = p
-        End If
+        If .Show = -1 Then PickTemplate = .SelectedItems(1)
     End With
 End Function
 
@@ -266,7 +240,7 @@ Private Sub ReadAllClients(ByVal folder As String)
     Application.DisplayAlerts = False
 
     For i = 1 To files.Count
-        Application.StatusBar = "Reading " & files(i) & " ..."
+        Prog "Reading " & files(i) & " ...", 5 + 25 * (i - 1) / files.Count
         ReadOneClient folder & "\" & files(i), CStr(files(i))
         DoEvents
     Next i
