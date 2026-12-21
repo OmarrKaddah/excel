@@ -18,7 +18,6 @@ Option Explicit
 ' ---- settings you may change ---------------------------------------
 Private Const SETTLE_DAYS_BACK As Long = 2         ' T-2
 Private Const MAKE_PDF As Boolean = False          ' also save a PDF of each letter
-Private Const CLEAR_HIGHLIGHT As Boolean = True    ' remove yellow highlight in the letters
 Private Const NUM_FORMAT As String = "#,##0"       ' Notional
 Private Const RATE_FORMAT As String = "0.0000"     ' Client Rate / price
 
@@ -478,23 +477,7 @@ Private Function MakeOneLetter(ByVal wd As Object, ByVal tplPath As String, _
     On Error GoTo fail
 
     Set doc = wd.Documents.Add(Template:=tplPath)
-
-    ReplaceToken doc, "[[ClientName]]", d.ClientName
-    ReplaceToken doc, "[[RIM]]", d.RIM
-    ReplaceToken doc, "[[RefNo]]", d.RefNo
-    ReplaceToken doc, "[[SettlementDate]]", FmtDate(d.SettlementDate)
-    ReplaceToken doc, "[[MaturityDate]]", FmtDate(d.MaturityDate)
-    ReplaceToken doc, "[[ValueDate]]", FmtDate(d.ValueDate)
-    ReplaceToken doc, "[[Notional]]", Format$(d.Notional, NUM_FORMAT)
-    ReplaceToken doc, "[[ClientRate]]", Format$(d.ClientRate, RATE_FORMAT)
-    ReplaceToken doc, "[[EGPAcc]]", d.EGPAcc
-    ReplaceToken doc, "[[USDAcc]]", d.USDAcc
-
-    If CLEAR_HIGHLIGHT Then doc.Content.HighlightColorIndex = 0
-
-    If InStr(doc.Content.Text, "[[") > 0 Then
-        AddLog "WARNING " & d.RefNo & ": some [[tokens]] are still in the letter (check the template)"
-    End If
+    FillHighlighted doc, d
 
     doc.SaveAs2 FileName:=outPath, FileFormat:=16
     If MAKE_PDF Then
@@ -509,27 +492,82 @@ fail:
     If Not doc Is Nothing Then doc.Close 0
 End Function
 
-Private Sub ReplaceToken(ByVal doc As Object, ByVal token As String, ByVal newText As String)
-    Dim sr As Object, r As Object
-    For Each sr In doc.StoryRanges
-        Set r = sr
-        Do While Not r Is Nothing
-            With r.Find
-                .ClearFormatting
-                .Replacement.ClearFormatting
-                .Text = token
-                .Replacement.Text = newText
-                .Replacement.Font.Color = -16777216      ' automatic (black)
-                .Forward = True
-                .Wrap = 0
-                .Format = True
-                .MatchCase = True
-                .MatchWildcards = False
-                .Execute Replace:=2
-            End With
-            Set r = r.NextStoryRange
-        Loop
-    Next sr
+' Finds every highlighted run in the template and replaces it by what its
+' wording says (Cell S15 -> client name, Column D -> rate, ...).
+Private Sub FillHighlighted(ByVal doc As Object, ByRef d As Deal)
+    Dim rng As Object, t As String, u As String, v As String, p As Long
+    Dim isAcc As Boolean, guard As Long
+
+    Set rng = doc.Content
+    With rng.Find
+        .ClearFormatting
+        .Text = ""
+        .Highlight = True
+        .Format = True
+        .Forward = True
+        .Wrap = 0
+    End With
+
+    Do While rng.Find.Execute
+        guard = guard + 1
+        If guard > 500 Then Exit Do
+        t = rng.Text
+        u = UCase$(t)
+        v = "": isAcc = False
+
+        If InStr(u, "USE MATURITY") > 0 Then
+            v = FmtDate(d.SettlementDate)
+        ElseIf InStr(u, "S15") > 0 Or InStr(u, "CLIENT NAME") > 0 Then
+            v = d.ClientName
+        ElseIf InStr(u, "S16") > 0 Then
+            v = d.RIM
+        ElseIf InStr(u, "TAKE ORDER") > 0 Then
+            v = d.RefNo
+        ElseIf InStr(u, "S17") > 0 Then
+            v = d.EGPAcc: isAcc = True
+        ElseIf InStr(u, "S18") > 0 Then
+            v = d.USDAcc: isAcc = True
+        ElseIf InStr(u, "VALUE DATE") > 0 Then
+            v = FmtDate(d.ValueDate)
+        ElseIf InStr(u, "COLUMN D") > 0 Then
+            v = Format$(d.ClientRate, RATE_FORMAT)
+        ElseIf InStr(u, "NOTIONAL") > 0 Or InStr(u, "COLUMN B") > 0 Then
+            v = Format$(d.Notional, NUM_FORMAT)
+        ElseIf InStr(u, "MATURITY") > 0 Or InStr(u, "COLUMN C") > 0 Then
+            v = FmtDate(d.MaturityDate)
+        ElseIf InStr(u, "SETTLEMENT DATE") > 0 Then
+            v = ""                          ' leftover label: remove
+            rng.Text = ""
+            GoTo nxt
+        Else
+            rng.HighlightColorIndex = 0     ' plain label (From:, To:, Date:) - just un-highlight
+            GoTo nxt
+        End If
+
+        If isAcc Then
+            p = InStr(u, "X IN CELL")
+            If p > 0 Then
+                rng.SetRange rng.Start + p - 1, rng.End
+            End If
+        End If
+        rng.Text = v
+        rng.HighlightColorIndex = 0
+        rng.Font.Color = -16777216
+nxt:
+        rng.Collapse 0
+        With rng.Find
+            .ClearFormatting
+            .Text = ""
+            .Highlight = True
+            .Format = True
+            .Forward = True
+            .Wrap = 0
+        End With
+    Loop
+
+    If InStr(doc.Content.Text, "cell S1") > 0 Or InStr(doc.Content.Text, "Column ") > 0 Then
+        AddLog "WARNING " & d.RefNo & ": a placeholder may still be in the letter - please check it"
+    End If
 End Sub
 
 Private Function FmtDate(ByVal d As Date) As String
