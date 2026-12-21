@@ -44,7 +44,9 @@ End Type
 
 Private mDeals() As Deal
 Private mCount As Long
-Private mHolidays As Object
+Private mHolidays As Object       ' dates in use for the deal being calculated
+Private mGlobalHol As Object      ' fallback list (Holidays.xlsx)
+Private mHolMap As Object         ' client file name -> its own Holidays sheet dates
 Private mLog As String
 Private mOldSec As Long
 
@@ -70,11 +72,8 @@ Public Sub RunBatch(ByVal clientFolder As String, ByVal tplBuy As String, ByVal 
     On Error GoTo fatal
 
     LoadHolidays
-    If mHolidays.Count = 0 Then
-        If MsgBox("The holidays list has no dates yet (use Edit holidays in the window)." & vbCrLf & _
-                  "Settlement dates will only skip Friday, Saturday and Sunday." & vbCrLf & vbCrLf & _
-                  "Continue anyway?", vbYesNo + vbExclamation, "Holidays") = vbNo Then Exit Sub
-    End If
+    Set mGlobalHol = mHolidays
+    Set mHolMap = CreateObject("Scripting.Dictionary")
 
     outFolder = clientFolder & "\Contracts_" & Format$(Now, "yyyymmdd_hhnn")
     MkDir outFolder
@@ -91,6 +90,15 @@ Public Sub RunBatch(ByVal clientFolder As String, ByVal tplBuy As String, ByVal 
         WriteLog outFolder
         MsgBox "No deals were found. See log.txt in:" & vbCrLf & outFolder, vbExclamation
         GoTo cleanup
+    End If
+
+    If NoHolidaysAnywhere() Then
+        If MsgBox("No holiday dates were found - neither a 'Holidays' sheet in the client files nor the general list." & vbCrLf & _
+                  "Settlement dates will only skip Friday, Saturday and Sunday." & vbCrLf & vbCrLf & _
+                  "Continue anyway?", vbYesNo + vbExclamation, "Holidays") = vbNo Then
+            WriteLog outFolder
+            GoTo cleanup
+        End If
     End If
 
     ComputeSettlementAndRef
@@ -349,6 +357,8 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
         GoTo done
     End If
 
+    ReadClientHolidays wb, fileName
+
     Set hdr = FindCell(ws.UsedRange, "Notional Amount*")
     If hdr Is Nothing Then
         AddLog fileName & ": header 'Notional Amount' not found - skipped"
@@ -433,6 +443,25 @@ Private Function ToNum(ByVal v As Variant, ByRef out As Double) As Boolean
     End If
 End Function
 
+Private Sub ReadClientHolidays(ByVal wb As Workbook, ByVal fileName As String)
+    Dim wh As Worksheet, dh As Object, r As Long, lastR As Long, v As Variant
+    On Error Resume Next
+    Set wh = wb.Worksheets("Holidays")
+    On Error GoTo 0
+    If wh Is Nothing Then
+        AddLog fileName & ": no 'Holidays' sheet - using the general list"
+        Exit Sub
+    End If
+    Set dh = CreateObject("Scripting.Dictionary")
+    lastR = wh.Cells(wh.Rows.Count, 1).End(-4162).Row
+    For r = 1 To lastR
+        v = wh.Cells(r, 1).Value2
+        If VarType(v) = vbDouble Then dh(CLng(Int(v))) = True
+    Next r
+    Set mHolMap(fileName) = dh
+    AddLog fileName & ": Holidays sheet read (" & dh.Count & " dates)"
+End Sub
+
 Private Sub AddDeal(ByRef d As Deal)
     mCount = mCount + 1
     If mCount = 1 Then
@@ -443,9 +472,23 @@ Private Sub AddDeal(ByRef d As Deal)
     mDeals(mCount) = d
 End Sub
 
+Private Function NoHolidaysAnywhere() As Boolean
+    Dim k As Variant
+    If mGlobalHol.Count > 0 Then Exit Function
+    For Each k In mHolMap.Keys
+        If mHolMap(k).Count > 0 Then Exit Function
+    Next k
+    NoHolidaysAnywhere = True
+End Function
+
 Private Sub ComputeSettlementAndRef()
     Dim i As Long
     For i = 1 To mCount
+        If mHolMap.Exists(mDeals(i).SourceFile) Then
+            Set mHolidays = mHolMap(mDeals(i).SourceFile)
+        Else
+            Set mHolidays = mGlobalHol
+        End If
         If mDeals(i).HasMat Then mDeals(i).SettlementDate = BackBusinessDays(mDeals(i).MaturityDate, SETTLE_DAYS_BACK)
         mDeals(i).RefNo = mDeals(i).RIM & "-" & Format$(mDeals(i).DealNo, "00")
     Next i
