@@ -513,7 +513,7 @@ End Function
 ' wording says (Cell S15 -> client name, Column D -> rate, ...).
 Private Sub FillHighlighted(ByVal doc As Object, ByRef d As Deal)
     Dim rng As Object, t As String, u As String, v As String, p As Long
-    Dim isAcc As Boolean, guard As Long
+    Dim isAcc As Boolean, guard As Long, st0 As Long
 
     Set rng = doc.Content
     With rng.Find
@@ -564,6 +564,7 @@ Private Sub FillHighlighted(ByVal doc As Object, ByRef d As Deal)
             GoTo nxt
         End If
 
+        st0 = rng.Start
         If isAcc Then
             p = InStr(u, "X IN CELL")
             If p > 0 Then
@@ -571,6 +572,7 @@ Private Sub FillHighlighted(ByVal doc As Object, ByRef d As Deal)
             End If
         End If
         rng.Text = v
+        rng.SetRange st0, rng.End           ' whole placeholder incl. the label
         rng.HighlightColorIndex = 0
         rng.Font.Color = -16777216
 nxt:
