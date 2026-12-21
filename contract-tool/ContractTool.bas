@@ -181,6 +181,26 @@ End Function
 ' ====================================================================
 '  HOLIDAYS  (sheet "Holidays" of this workbook, dates in column A)
 ' ====================================================================
+' US (Federal Reserve) bank holidays that fall on a working day. Source: federalreserve.gov K.8
+Private Function DefaultHolidays() As Variant
+    DefaultHolidays = Split("2026-12-25,2026-11-26,2026-11-11,2026-10-12,2026-09-07,2026-06-19,2026-05-25,2026-02-16,2026-01-19," & _
+        "2027-01-01,2027-01-18,2027-02-15,2027-05-31,2027-07-05,2027-09-06,2027-10-11,2027-11-11,2027-11-25," & _
+        "2028-01-17,2028-02-21,2028-05-29,2028-06-19,2028-07-04,2028-09-04,2028-10-09,2028-11-23,2028-12-25", ",")
+End Function
+
+Private Sub FillDefaultHolidays(ByVal ws As Worksheet)
+    Dim a As Variant, i As Long, p As Variant
+    a = DefaultHolidays()
+    ws.Range("A1").Value = "Holiday date - default: US bank holidays. Add Egypt holidays below. Fri/Sat/Sun are skipped automatically."
+    ws.Range("A1").Font.Bold = True
+    ws.Columns(1).ColumnWidth = 18
+    ws.Range("A2:A500").NumberFormat = "dd-mmm-yyyy"
+    For i = 0 To UBound(a)
+        p = Split(a(i), "-")
+        ws.Cells(i + 2, 1).Value2 = CDbl(DateSerial(CInt(p(0)), CInt(p(1)), CInt(p(2))))
+    Next i
+End Sub
+
 Public Function HolidaysPath() As String
     Dim d As String
     d = Environ$("APPDATA") & "\FXContractTool"
@@ -199,10 +219,7 @@ Private Sub EnsureHolidaysFile()
     Set wb = Workbooks.Add
     With wb.Worksheets(1)
         .Name = "Holidays"
-        .Range("A1").Value = "Holiday date (Egypt + US) - one per row, from the next row down"
-        .Range("A1").Font.Bold = True
-        .Columns(1).ColumnWidth = 60
-        .Range("A2:A500").NumberFormat = "dd-mmm-yyyy"
+        FillDefaultHolidays wb.Worksheets(1)
     End With
     wb.SaveAs Filename:=p, FileFormat:=51
     wb.Close SaveChanges:=False
@@ -347,7 +364,12 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
             Set wb = w: wasOpen = True: Exit For
         End If
     Next w
-    If wb Is Nothing Then Set wb = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=True)
+    If wb Is Nothing Then
+        On Error Resume Next
+        Set wb = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=False, IgnoreReadOnlyRecommended:=True)
+        On Error GoTo fail
+        If wb Is Nothing Then Set wb = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=True)
+    End If
 
     On Error Resume Next
     Set ws = wb.Worksheets("Sales Sheet")
@@ -449,8 +471,15 @@ Private Sub ReadClientHolidays(ByVal wb As Workbook, ByVal fileName As String)
     Set wh = wb.Worksheets("Holidays")
     On Error GoTo 0
     If wh Is Nothing Then
-        AddLog fileName & ": no 'Holidays' sheet - using the general list"
-        Exit Sub
+        Set wh = wb.Worksheets.Add(After:=wb.Worksheets(wb.Worksheets.Count))
+        wh.Name = "Holidays"
+        FillDefaultHolidays wh
+        If Not wb.ReadOnly Then
+            wb.Save
+            AddLog fileName & ": no 'Holidays' sheet - created one with US bank holidays and saved the file"
+        Else
+            AddLog fileName & ": no 'Holidays' sheet - file is read-only, used the US defaults without saving"
+        End If
     End If
     Set dh = CreateObject("Scripting.Dictionary")
     lastR = wh.Cells(wh.Rows.Count, 1).End(-4162).Row
