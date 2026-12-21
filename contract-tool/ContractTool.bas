@@ -34,6 +34,8 @@ Private Type Deal
     SettlementDate As Date
     RefNo As String
     SourceFile As String
+    HasRate As Boolean
+    HasMat As Boolean
 End Type
 
 Private mDeals() As Deal
@@ -313,7 +315,7 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
     Dim cName As String, rim As String, egp As String, usd As String
     Dim vDate As Date
     Dim r As Long, lastRow As Long, n As Long
-    Dim vN As Variant, vM As Variant, vR As Variant
+    Dim vN As Variant, vM As Variant, vR As Variant, dM As Double
     Dim d As Deal
 
     On Error GoTo fail
@@ -364,23 +366,20 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
         n = n + 1
         vM = ws.Cells(r, cM.Column).Value2
         vR = ws.Cells(r, cR.Column).Value2
-        If VarType(vR) <> vbDouble Then
-            AddLog fileName & " deal " & n & " (row " & r & "): Client Rate is empty - skipped"
-        ElseIf VarType(vM) <> vbDouble Then
-            AddLog fileName & " deal " & n & " (row " & r & "): Maturity Date missing - skipped"
-        Else
-            d.ClientName = cName
-            d.RIM = rim
-            d.DealNo = n
-            d.Notional = CDbl(vN)
-            d.MaturityDate = CDate(vM)
-            d.ClientRate = CDbl(vR)
-            d.ValueDate = vDate
-            d.EGPAcc = egp
-            d.USDAcc = usd
-            d.SourceFile = fileName
-            AddDeal d
-        End If
+        d.ClientName = cName
+        d.RIM = rim
+        d.DealNo = n
+        d.Notional = CDbl(vN)
+        d.ValueDate = vDate
+        d.EGPAcc = egp
+        d.USDAcc = usd
+        d.SourceFile = fileName
+        d.HasRate = ToNum(vR, d.ClientRate)
+        d.HasMat = ToNum(vM, dM)
+        If d.HasMat Then d.MaturityDate = CDate(dM) Else d.MaturityDate = 0
+        If Not d.HasRate Then AddLog fileName & " deal " & n & " (row " & r & "): Client Rate not readable (" & TypeName(vR) & ") - placeholder kept"
+        If Not d.HasMat Then AddLog fileName & " deal " & n & " (row " & r & "): Maturity Date not readable (" & TypeName(vM) & ") - placeholder kept"
+        AddDeal d
     Next r
     AddLog fileName & ": " & n & " deal row(s) read"
 
@@ -393,6 +392,20 @@ fail:
     AddLog fileName & ": error - " & Err.Description
     Resume done
 End Sub
+
+' Reads a number from a cell value: real number, or text like "55.69" / "55,69".
+Private Function ToNum(ByVal v As Variant, ByRef out As Double) As Boolean
+    Dim t As String
+    out = 0
+    If IsError(v) Or IsEmpty(v) Then Exit Function
+    If VarType(v) = vbDouble Or VarType(v) = vbCurrency Or VarType(v) = vbDate Or VarType(v) = vbSingle Or VarType(v) = vbLong Or VarType(v) = vbInteger Then
+        out = CDbl(v): ToNum = True: Exit Function
+    End If
+    t = Trim$(Replace(CStr(v), ",", ""))
+    If Len(t) > 0 Then
+        If IsNumeric(t) Then out = Val(t): ToNum = (out <> 0)
+    End If
+End Function
 
 Private Sub AddDeal(ByRef d As Deal)
     mCount = mCount + 1
@@ -407,7 +420,7 @@ End Sub
 Private Sub ComputeSettlementAndRef()
     Dim i As Long
     For i = 1 To mCount
-        mDeals(i).SettlementDate = BackBusinessDays(mDeals(i).MaturityDate, SETTLE_DAYS_BACK)
+        If mDeals(i).HasMat Then mDeals(i).SettlementDate = BackBusinessDays(mDeals(i).MaturityDate, SETTLE_DAYS_BACK)
         mDeals(i).RefNo = mDeals(i).RIM & "-" & Format$(mDeals(i).DealNo, "00")
     Next i
 End Sub
@@ -443,12 +456,12 @@ Private Function WriteMaster(ByVal outFolder As String) As String
         arr(i, 2) = mDeals(i).RIM
         arr(i, 3) = mDeals(i).DealNo
         arr(i, 4) = mDeals(i).Notional
-        arr(i, 5) = CDbl(mDeals(i).MaturityDate)
-        arr(i, 6) = mDeals(i).ClientRate
+        If mDeals(i).HasMat Then arr(i, 5) = CDbl(mDeals(i).MaturityDate)
+        If mDeals(i).HasRate Then arr(i, 6) = mDeals(i).ClientRate
         arr(i, 7) = CDbl(mDeals(i).ValueDate)
         arr(i, 8) = mDeals(i).EGPAcc
         arr(i, 9) = mDeals(i).USDAcc
-        arr(i, 10) = CDbl(mDeals(i).SettlementDate)
+        If mDeals(i).HasMat Then arr(i, 10) = CDbl(mDeals(i).SettlementDate)
         arr(i, 11) = mDeals(i).RefNo
         arr(i, 12) = mDeals(i).SourceFile
     Next i
@@ -516,6 +529,7 @@ Private Sub FillHighlighted(ByVal doc As Object, ByRef d As Deal)
         v = "": isAcc = False
 
         If InStr(u, "USE MATURITY") > 0 Then
+            If Not d.HasMat Then GoTo nxt
             v = FmtDate(d.SettlementDate)
         ElseIf InStr(u, "S15") > 0 Or InStr(u, "CLIENT NAME") > 0 Then
             v = d.ClientName
@@ -530,10 +544,12 @@ Private Sub FillHighlighted(ByVal doc As Object, ByRef d As Deal)
         ElseIf InStr(u, "VALUE DATE") > 0 Then
             v = FmtDate(d.ValueDate)
         ElseIf InStr(u, "COLUMN D") > 0 Then
+            If Not d.HasRate Then GoTo nxt
             v = Format$(d.ClientRate, RATE_FORMAT)
         ElseIf InStr(u, "NOTIONAL") > 0 Or InStr(u, "COLUMN B") > 0 Then
             v = Format$(d.Notional, NUM_FORMAT)
         ElseIf InStr(u, "MATURITY") > 0 Or InStr(u, "COLUMN C") > 0 Then
+            If Not d.HasMat Then GoTo nxt
             v = FmtDate(d.MaturityDate)
         ElseIf InStr(u, "SETTLEMENT DATE") > 0 Then
             v = ""                          ' leftover label: remove
