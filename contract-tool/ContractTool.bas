@@ -242,6 +242,7 @@ End Function
 ' ====================================================================
 Private Sub ReadAllClients(ByVal folder As String)
     Dim files As New Collection, f As String, i As Long
+    Dim oldCalc As Long
 
     f = Dir(folder & "\*.xls*")
     Do While f <> ""
@@ -255,6 +256,8 @@ Private Sub ReadAllClients(ByVal folder As String)
     AddLog "Excel files found: " & files.Count
 
     Application.AutomationSecurity = 3          ' disable macros in client files
+    oldCalc = Application.Calculation
+    Application.Calculation = -4135             ' manual: keep the saved values, no recalculation
     Application.ScreenUpdating = False
     Application.DisplayAlerts = False
 
@@ -265,6 +268,7 @@ Private Sub ReadAllClients(ByVal folder As String)
     Next i
 
     Application.AutomationSecurity = mOldSec
+    Application.Calculation = oldCalc
     Application.ScreenUpdating = True
 End Sub
 
