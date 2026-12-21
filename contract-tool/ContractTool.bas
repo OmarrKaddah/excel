@@ -66,6 +66,7 @@ Public Sub RunBatch(ByVal clientFolder As String, ByVal tplBuy As String, ByVal 
     Dim outFolder As String, tplPath As String
     Dim masterPath As String, made As Long, i As Long
     Dim outPath As String, problem As String, kind As String
+    Dim wordFolder As String, pdfFolder As String, pdfPath As String, baseName As String
     Dim wd As Object
 
     mOldSec = Application.AutomationSecurity
@@ -75,8 +76,18 @@ Public Sub RunBatch(ByVal clientFolder As String, ByVal tplBuy As String, ByVal 
     Set mGlobalHol = mHolidays
     Set mHolMap = CreateObject("Scripting.Dictionary")
 
-    outFolder = clientFolder & "\Contracts_" & Format$(Now, "yyyymmdd_hhnn")
+    ' Output layout:
+    '   FX Letters 2026-12-21 11-46\
+    '       Master 2026-12-21.xlsx
+    '       log.txt
+    '       Word\  (the .docx letters)
+    '       PDF\   (the same letters as PDF)
+    outFolder = clientFolder & "\FX Letters " & Format$(Now, "yyyy-mm-dd hh-nn-ss")
+    wordFolder = outFolder & "\Word"
+    pdfFolder = outFolder & "\PDF"
     MkDir outFolder
+    MkDir wordFolder
+    If MAKE_PDF Then MkDir pdfFolder
 
     mLog = "": mCount = 0: Erase mDeals
     AddLog "Client folder: " & clientFolder
@@ -117,8 +128,11 @@ Public Sub RunBatch(ByVal clientFolder As String, ByVal tplBuy As String, ByVal 
         Else
             kind = "Offer to Sell": tplPath = tplSell
         End If
-        outPath = outFolder & "\" & SafeName(mDeals(i).ClientName & " - " & mDeals(i).RefNo & " - " & kind) & ".docx"
-        problem = MakeOneLetter(wd, tplPath, mDeals(i), outPath)
+        baseName = LetterName(mDeals(i), kind)
+        outPath = UniquePath(wordFolder, baseName, ".docx")
+        pdfPath = pdfFolder & "\" & Left$(Mid$(outPath, InStrRev(outPath, "\") + 1), _
+                  Len(Mid$(outPath, InStrRev(outPath, "\") + 1)) - 5) & ".pdf"
+        problem = MakeOneLetter(wd, tplPath, mDeals(i), outPath, pdfPath)
         If problem = "" Then
             made = made + 1
             AddLog "Created: " & Mid$(outPath, InStrRev(outPath, "\") + 1)
@@ -132,7 +146,7 @@ Public Sub RunBatch(ByVal clientFolder As String, ByVal tplBuy As String, ByVal 
     Prog "Done - " & made & " of " & mCount & " letter(s) created.", 100
     MsgBox made & " of " & mCount & " letter(s) created." & vbCrLf & vbCrLf & _
            "Folder:" & vbCrLf & outFolder & vbCrLf & vbCrLf & _
-           "A log.txt with any warnings is in the same folder.", vbInformation, "Done"
+           "Master workbook + log.txt are in that folder; letters are in Word and PDF subfolders.", vbInformation, "Done"
 
     On Error Resume Next
     Shell "explorer.exe """ & outFolder & """", vbNormalFocus
@@ -573,7 +587,7 @@ Private Function WriteMaster(ByVal outFolder As String) As String
     ws.Range("J:J").NumberFormat = "dd-mmm-yyyy"
     ws.Columns("A:M").AutoFit
 
-    p = outFolder & "\Master_" & Format$(Now, "yyyymmdd_hhnn") & ".xlsx"
+    p = outFolder & "\Master " & Format$(Now, "yyyy-mm-dd") & ".xlsx"
     Application.DisplayAlerts = False
     wb.SaveAs Filename:=p, FileFormat:=51
     wb.Close SaveChanges:=False
@@ -584,7 +598,7 @@ End Function
 '  WORD LETTERS
 ' ====================================================================
 Private Function MakeOneLetter(ByVal wd As Object, ByVal tplPath As String, _
-                               ByRef d As Deal, ByVal outPath As String) As String
+                               ByRef d As Deal, ByVal outPath As String, ByVal pdfPath As String) As String
     Dim doc As Object
     On Error GoTo fail
 
@@ -593,7 +607,7 @@ Private Function MakeOneLetter(ByVal wd As Object, ByVal tplPath As String, _
 
     doc.SaveAs2 FileName:=outPath, FileFormat:=16
     If MAKE_PDF Then
-        doc.ExportAsFixedFormat OutputFileName:=Replace(outPath, ".docx", ".pdf"), ExportFormat:=17
+        doc.ExportAsFixedFormat OutputFileName:=pdfPath, ExportFormat:=17
     End If
     doc.Close 0
     Exit Function
@@ -700,6 +714,31 @@ Private Function FmtDate(ByVal d As Date) As String
     FmtDate = Right$("0" & Day(d), 2) & "-" & m(Month(d) - 1) & "-" & Year(d)
 End Function
 
+' Letter file name, e.g.
+'   Acme Trading - Offer to Sell - USD 400,000 - Maturity 01-Feb-2027 - Ref 1428291-02
+Private Function LetterName(ByRef d As Deal, ByVal kind As String) As String
+    Dim s As String
+    s = Trim$(d.ClientName)
+    If s = "" Then s = "Client " & d.RIM
+    s = s & " - " & kind
+    If d.Notional > 0 Then s = s & " - USD " & Format$(d.Notional, "#,##0")
+    If d.HasMat Then s = s & " - Maturity " & FmtDate(d.MaturityDate)
+    s = s & " - Ref " & d.RefNo
+    LetterName = SafeName(s)
+End Function
+
+' Adds (2), (3) ... when a file with that name already exists.
+Private Function UniquePath(ByVal folder As String, ByVal baseName As String, ByVal ext As String) As String
+    Dim p As String, n As Long
+    p = folder & "\" & baseName & ext
+    n = 1
+    Do While Dir$(p) <> ""
+        n = n + 1
+        p = folder & "\" & baseName & " (" & n & ")" & ext
+    Loop
+    UniquePath = p
+End Function
+
 Private Function SafeName(ByVal s As String) As String
     Dim i As Long, ch As String, o As String
     For i = 1 To Len(s)
@@ -710,7 +749,7 @@ Private Function SafeName(ByVal s As String) As String
             o = o & "_"
         End If
     Next i
-    SafeName = Left$(Trim$(o), 120)
+    SafeName = Left$(Trim$(o), 150)
 End Function
 
 ' ====================================================================
