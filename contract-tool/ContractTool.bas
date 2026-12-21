@@ -1,0 +1,570 @@
+Option Explicit
+
+' ====================================================================
+'  FX OFFER LETTERS  -  Excel VBA version
+'
+'  What it does (one click):
+'    1) you pick the folder that holds the client Excel files
+'    2) you pick BUY (Offer to Purchase) or SELL (Offer to Sell)
+'    3) it reads every client file (finds cells by their LABELS),
+'       builds a Master workbook, works out the settlement date (T-2),
+'       and creates ONE Word file per deal from your template.
+'
+'  Setup: new workbook > Alt+F11 > Insert > Module > paste this file
+'         > save as "Contract Tool.xlsm".  Run:  Alt+F8 > RunContractTool
+'  Needs: Excel + Word installed (Windows).
+' ====================================================================
+
+' ---- settings you may change ---------------------------------------
+Private Const SETTLE_DAYS_BACK As Long = 2         ' T-2
+Private Const MAKE_PDF As Boolean = False          ' also save a PDF of each letter
+Private Const CLEAR_HIGHLIGHT As Boolean = True    ' remove yellow highlight in the letters
+Private Const NUM_FORMAT As String = "#,##0"       ' Notional
+Private Const RATE_FORMAT As String = "0.0000"     ' Client Rate / price
+
+Private Type Deal
+    ClientName As String
+    RIM As String
+    DealNo As Long
+    Notional As Double
+    MaturityDate As Date
+    ClientRate As Double
+    ValueDate As Date
+    EGPAcc As String
+    USDAcc As String
+    SettlementDate As Date
+    RefNo As String
+    SourceFile As String
+End Type
+
+Private mDeals() As Deal
+Private mCount As Long
+Private mHolidays As Object
+Private mLog As String
+Private mOldSec As Long
+
+' ====================================================================
+'  MAIN
+' ====================================================================
+Public Sub RunContractTool()
+    Dim clientFolder As String, outFolder As String, tplPath As String
+    Dim isBuy As Boolean, ans As VbMsgBoxResult
+    Dim masterPath As String, made As Long, i As Long
+    Dim outPath As String, problem As String, kind As String
+    Dim wd As Object
+
+    mOldSec = Application.AutomationSecurity
+    On Error GoTo fatal
+
+    clientFolder = PickFolder("Select the folder that contains the client Excel files")
+    If clientFolder = "" Then Exit Sub
+
+    ans = MsgBox("Which letters do you want to create?" & vbCrLf & vbCrLf & _
+                 "YES  =  BUY   (Offer to Purchase)" & vbCrLf & _
+                 "NO   =  SELL  (Offer to Sell)", _
+                 vbYesNoCancel + vbQuestion, "Buy or Sell")
+    If ans = vbCancel Then Exit Sub
+    isBuy = (ans = vbYes)
+    If isBuy Then kind = "Offer to Purchase" Else kind = "Offer to Sell"
+
+    tplPath = GetTemplatePath(isBuy)
+    If tplPath = "" Then Exit Sub
+
+    LoadHolidays
+    If mHolidays.Count = 0 Then
+        If MsgBox("The Holidays sheet has no dates yet." & vbCrLf & _
+                  "Settlement dates will only skip Friday, Saturday and Sunday." & vbCrLf & vbCrLf & _
+                  "Continue anyway?", vbYesNo + vbExclamation, "Holidays") = vbNo Then Exit Sub
+    End If
+
+    outFolder = clientFolder & "\Contracts_" & Format$(Now, "yyyymmdd_hhnn")
+    MkDir outFolder
+
+    mLog = "": mCount = 0: Erase mDeals
+    AddLog "Client folder: " & clientFolder
+    AddLog "Template: " & tplPath & "  (" & kind & ")"
+
+    ReadAllClients clientFolder
+
+    If mCount = 0 Then
+        WriteLog outFolder
+        MsgBox "No deals were found. See log.txt in:" & vbCrLf & outFolder, vbExclamation
+        GoTo cleanup
+    End If
+
+    ComputeSettlementAndRef
+    masterPath = WriteMaster(outFolder)
+    AddLog "Master workbook: " & masterPath
+
+    If MsgBox(mCount & " deal(s) found." & vbCrLf & vbCrLf & _
+              "Create " & mCount & " Word file(s) (" & kind & ") now?", _
+              vbOKCancel + vbQuestion, "Ready") = vbCancel Then
+        WriteLog outFolder
+        GoTo cleanup
+    End If
+
+    Set wd = CreateObject("Word.Application")
+    wd.Visible = False
+    wd.DisplayAlerts = 0
+
+    For i = 1 To mCount
+        Application.StatusBar = "Creating letter " & i & " of " & mCount & " ..."
+        outPath = outFolder & "\" & SafeName(mDeals(i).ClientName & " - " & mDeals(i).RefNo & " - " & kind) & ".docx"
+        problem = MakeOneLetter(wd, tplPath, mDeals(i), outPath)
+        If problem = "" Then
+            made = made + 1
+            AddLog "Created: " & Mid$(outPath, InStrRev(outPath, "\") + 1)
+        Else
+            AddLog "FAILED " & mDeals(i).RefNo & ": " & problem
+        End If
+        DoEvents
+    Next i
+
+    WriteLog outFolder
+    MsgBox made & " of " & mCount & " letter(s) created." & vbCrLf & vbCrLf & _
+           "Folder:" & vbCrLf & outFolder & vbCrLf & vbCrLf & _
+           "A log.txt with any warnings is in the same folder.", vbInformation, "Done"
+
+    On Error Resume Next
+    Shell "explorer.exe """ & outFolder & """", vbNormalFocus
+    On Error GoTo fatal
+
+cleanup:
+    On Error Resume Next
+    Application.StatusBar = False
+    Application.ScreenUpdating = True
+    Application.DisplayAlerts = True
+    If mOldSec <> 0 Then Application.AutomationSecurity = mOldSec
+    If Not wd Is Nothing Then wd.Quit 0
+    Exit Sub
+
+fatal:
+    MsgBox "Something went wrong:" & vbCrLf & Err.Description, vbCritical, "Contract tool"
+    Resume cleanup
+End Sub
+
+' ====================================================================
+'  DIALOG HELPERS
+' ====================================================================
+Private Function PickFolder(ByVal title As String) As String
+    Dim p As String
+    With Application.FileDialog(4)          ' msoFileDialogFolderPicker
+        .Title = title
+        .AllowMultiSelect = False
+        If .Show = -1 Then p = .SelectedItems(1)
+    End With
+    If Len(p) > 0 Then
+        If Right$(p, 1) = "\" Then p = Left$(p, Len(p) - 1)
+    End If
+    PickFolder = p
+End Function
+
+Private Function GetTemplatePath(ByVal isBuy As Boolean) As String
+    Dim key As String, p As String, label As String
+    If isBuy Then
+        key = "BuyTemplate": label = "BUY (Offer to Purchase)"
+    Else
+        key = "SellTemplate": label = "SELL (Offer to Sell)"
+    End If
+
+    p = GetSetting("FXContractTool", "Paths", key, "")
+    If p <> "" Then
+        If Dir(p) <> "" Then
+            If MsgBox("Use this " & label & " template?" & vbCrLf & vbCrLf & p, _
+                      vbYesNo + vbQuestion, "Template") = vbYes Then
+                GetTemplatePath = p
+                Exit Function
+            End If
+        End If
+    End If
+
+    With Application.FileDialog(3)          ' msoFileDialogFilePicker
+        .Title = "Select the " & label & " Word template"
+        .AllowMultiSelect = False
+        .Filters.Clear
+        .Filters.Add "Word documents", "*.docx;*.doc;*.dotx"
+        If .Show = -1 Then
+            p = .SelectedItems(1)
+            SaveSetting "FXContractTool", "Paths", key, p
+            GetTemplatePath = p
+        End If
+    End With
+End Function
+
+' ====================================================================
+'  HOLIDAYS  (sheet "Holidays" of this workbook, dates in column A)
+' ====================================================================
+Private Sub LoadHolidays()
+    Dim ws As Worksheet, r As Long, lastR As Long, v As Variant
+    Set mHolidays = CreateObject("Scripting.Dictionary")
+
+    On Error Resume Next
+    Set ws = ThisWorkbook.Worksheets("Holidays")
+    On Error GoTo 0
+
+    If ws Is Nothing Then
+        Set ws = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count))
+        ws.Name = "Holidays"
+        ws.Range("A1").Value = "Holiday date (Egypt + US)"
+        ws.Range("A1").Font.Bold = True
+        ws.Columns(1).ColumnWidth = 26
+        ws.Range("A2:A400").NumberFormat = "dd-mmm-yyyy"
+    End If
+
+    lastR = ws.Cells(ws.Rows.Count, 1).End(-4162).Row     ' xlUp
+    For r = 2 To lastR
+        v = ws.Cells(r, 1).Value2
+        If VarType(v) = vbDouble Then mHolidays(CLng(Int(v))) = True
+    Next r
+    AddLog "Holidays loaded: " & mHolidays.Count
+End Sub
+
+Private Function IsBusinessDay(ByVal d As Date) As Boolean
+    ' Working days = Mon-Thu (Egypt weekend Fri/Sat + US weekend Sat/Sun)
+    If Weekday(d, vbMonday) > 4 Then Exit Function
+    If mHolidays.Exists(CLng(Int(d))) Then Exit Function
+    IsBusinessDay = True
+End Function
+
+Private Function BackBusinessDays(ByVal d As Date, ByVal n As Long) As Date
+    Dim x As Date, k As Long
+    x = d
+    Do While k < n
+        x = x - 1
+        If IsBusinessDay(x) Then k = k + 1
+    Loop
+    BackBusinessDays = x
+End Function
+
+' ====================================================================
+'  READ CLIENT FILES
+' ====================================================================
+Private Sub ReadAllClients(ByVal folder As String)
+    Dim files As New Collection, f As String, i As Long
+
+    f = Dir(folder & "\*.xls*")
+    Do While f <> ""
+        If Left$(f, 2) <> "~$" _
+           And LCase$(Left$(f, 6)) <> "master" _
+           And StrComp(f, ThisWorkbook.Name, vbTextCompare) <> 0 Then
+            files.Add f
+        End If
+        f = Dir
+    Loop
+    AddLog "Excel files found: " & files.Count
+
+    Application.AutomationSecurity = 3          ' disable macros in client files
+    Application.ScreenUpdating = False
+    Application.DisplayAlerts = False
+
+    For i = 1 To files.Count
+        Application.StatusBar = "Reading " & files(i) & " ..."
+        ReadOneClient folder & "\" & files(i), CStr(files(i))
+        DoEvents
+    Next i
+
+    Application.AutomationSecurity = mOldSec
+    Application.ScreenUpdating = True
+End Sub
+
+Private Function FindCell(ByVal area As Range, ByVal pattern As String) As Range
+    Set FindCell = area.Find(What:=pattern, LookIn:=-4163, LookAt:=1, MatchCase:=False)
+    ' LookIn xlValues = -4163, LookAt xlWhole = 1 (the * wildcard still works)
+End Function
+
+Private Function RightOf(ByVal ws As Worksheet, ByVal pattern As String) As Variant
+    Dim c As Range, k As Long, v As Variant
+    RightOf = Empty
+    Set c = FindCell(ws.UsedRange, pattern)
+    If c Is Nothing Then Exit Function
+    For k = 1 To 3
+        v = c.Offset(0, k).Value2
+        If Not IsError(v) And Not IsEmpty(v) Then
+            If VarType(v) = vbDouble Then
+                RightOf = v: Exit Function
+            ElseIf Len(Trim$(CStr(v))) > 0 Then
+                RightOf = v: Exit Function
+            End If
+        End If
+    Next k
+End Function
+
+Private Function AsText(ByVal v As Variant) As String
+    If IsEmpty(v) Then Exit Function
+    If VarType(v) = vbDouble Then
+        AsText = Format$(v, "0")
+    Else
+        AsText = Trim$(CStr(v))
+    End If
+End Function
+
+Private Function AsDate(ByVal v As Variant) As Date
+    If IsEmpty(v) Then Exit Function
+    If VarType(v) = vbDouble Then
+        AsDate = CDate(v)
+    ElseIf IsDate(v) Then
+        AsDate = CDate(v)
+    End If
+End Function
+
+Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
+    Dim wb As Workbook, w As Workbook, ws As Worksheet
+    Dim wasOpen As Boolean
+    Dim hdr As Range, cM As Range, cR As Range
+    Dim cName As String, rim As String, egp As String, usd As String
+    Dim vDate As Date
+    Dim r As Long, lastRow As Long, n As Long
+    Dim vN As Variant, vM As Variant, vR As Variant
+    Dim d As Deal
+
+    On Error GoTo fail
+
+    For Each w In Workbooks
+        If StrComp(w.FullName, path, vbTextCompare) = 0 Then
+            Set wb = w: wasOpen = True: Exit For
+        End If
+    Next w
+    If wb Is Nothing Then Set wb = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=True)
+
+    On Error Resume Next
+    Set ws = wb.Worksheets("Sales Sheet")
+    On Error GoTo fail
+    If ws Is Nothing Then
+        AddLog fileName & ": no sheet named 'Sales Sheet' - skipped"
+        GoTo done
+    End If
+
+    Set hdr = FindCell(ws.UsedRange, "Notional Amount*")
+    If hdr Is Nothing Then
+        AddLog fileName & ": header 'Notional Amount' not found - skipped"
+        GoTo done
+    End If
+    Set cM = FindCell(ws.Rows(hdr.Row), "Maturity Date*")
+    Set cR = FindCell(ws.Rows(hdr.Row), "Client Rate*")
+    If cM Is Nothing Or cR Is Nothing Then
+        AddLog fileName & ": 'Maturity Date' / 'Client Rate' header not found - skipped"
+        GoTo done
+    End If
+
+    cName = AsText(RightOf(ws, "Client Name*"))
+    rim = AsText(RightOf(ws, "Client RIM*"))
+    egp = AsText(RightOf(ws, "Client EGP acc*"))
+    usd = AsText(RightOf(ws, "Client USD acc*"))
+    vDate = AsDate(RightOf(ws, "Value date*"))
+
+    If cName = "" Then AddLog fileName & ": WARNING client name not found"
+    If rim = "" Then AddLog fileName & ": WARNING RIM not found"
+    If egp = "" Then AddLog fileName & ": WARNING EGP account not found"
+    If usd = "" Then AddLog fileName & ": WARNING USD account not found"
+    If vDate = 0 Then AddLog fileName & ": WARNING value date not found"
+
+    lastRow = ws.UsedRange.Row + ws.UsedRange.Rows.Count - 1
+    For r = hdr.Row + 1 To lastRow
+        vN = ws.Cells(r, hdr.Column).Value2
+        If VarType(vN) <> vbDouble Then Exit For
+        n = n + 1
+        vM = ws.Cells(r, cM.Column).Value2
+        vR = ws.Cells(r, cR.Column).Value2
+        If VarType(vR) <> vbDouble Then
+            AddLog fileName & " deal " & n & " (row " & r & "): Client Rate is empty - skipped"
+        ElseIf VarType(vM) <> vbDouble Then
+            AddLog fileName & " deal " & n & " (row " & r & "): Maturity Date missing - skipped"
+        Else
+            d.ClientName = cName
+            d.RIM = rim
+            d.DealNo = n
+            d.Notional = CDbl(vN)
+            d.MaturityDate = CDate(vM)
+            d.ClientRate = CDbl(vR)
+            d.ValueDate = vDate
+            d.EGPAcc = egp
+            d.USDAcc = usd
+            d.SourceFile = fileName
+            AddDeal d
+        End If
+    Next r
+    AddLog fileName & ": " & n & " deal row(s) read"
+
+done:
+    On Error Resume Next
+    If Not wb Is Nothing And Not wasOpen Then wb.Close SaveChanges:=False
+    Exit Sub
+
+fail:
+    AddLog fileName & ": error - " & Err.Description
+    Resume done
+End Sub
+
+Private Sub AddDeal(ByRef d As Deal)
+    mCount = mCount + 1
+    If mCount = 1 Then
+        ReDim mDeals(1 To 1)
+    Else
+        ReDim Preserve mDeals(1 To mCount)
+    End If
+    mDeals(mCount) = d
+End Sub
+
+Private Sub ComputeSettlementAndRef()
+    Dim i As Long
+    For i = 1 To mCount
+        mDeals(i).SettlementDate = BackBusinessDays(mDeals(i).MaturityDate, SETTLE_DAYS_BACK)
+        mDeals(i).RefNo = mDeals(i).RIM & "-" & Format$(mDeals(i).DealNo, "00")
+    Next i
+End Sub
+
+' ====================================================================
+'  MASTER WORKBOOK
+' ====================================================================
+Private Function WriteMaster(ByVal outFolder As String) As String
+    Dim wb As Workbook, ws As Worksheet, heads As Variant
+    Dim arr() As Variant, i As Long, c As Variant, p As String
+
+    Set wb = Workbooks.Add
+    Set ws = wb.Worksheets(1)
+    ws.Name = "Deals"
+
+    heads = Array("ClientName", "RIM", "DealNo", "Notional", "MaturityDate", "ClientRate", _
+                  "ValueDate", "EGPAcc", "USDAcc", "SettlementDate", "RefNo", "SourceFile")
+    For i = 0 To UBound(heads)
+        ws.Cells(1, i + 1).Value = heads(i)
+    Next i
+    ws.Range("A1:L1").Font.Bold = True
+    ws.Range("A1:L1").Interior.Color = RGB(31, 56, 100)
+    ws.Range("A1:L1").Font.Color = vbWhite
+
+    ' text columns first, so long numbers stay as text
+    For Each c In Array("A", "B", "H", "I", "K", "L")
+        ws.Range(c & ":" & c).NumberFormat = "@"
+    Next c
+
+    ReDim arr(1 To mCount, 1 To 12)
+    For i = 1 To mCount
+        arr(i, 1) = mDeals(i).ClientName
+        arr(i, 2) = mDeals(i).RIM
+        arr(i, 3) = mDeals(i).DealNo
+        arr(i, 4) = mDeals(i).Notional
+        arr(i, 5) = CDbl(mDeals(i).MaturityDate)
+        arr(i, 6) = mDeals(i).ClientRate
+        arr(i, 7) = CDbl(mDeals(i).ValueDate)
+        arr(i, 8) = mDeals(i).EGPAcc
+        arr(i, 9) = mDeals(i).USDAcc
+        arr(i, 10) = CDbl(mDeals(i).SettlementDate)
+        arr(i, 11) = mDeals(i).RefNo
+        arr(i, 12) = mDeals(i).SourceFile
+    Next i
+    ws.Range(ws.Cells(2, 1), ws.Cells(mCount + 1, 12)).Value2 = arr
+
+    ws.Range("D:D").NumberFormat = "#,##0"
+    ws.Range("F:F").NumberFormat = "0.0000"
+    ws.Range("E:E").NumberFormat = "dd-mmm-yyyy"
+    ws.Range("G:G").NumberFormat = "dd-mmm-yyyy"
+    ws.Range("J:J").NumberFormat = "dd-mmm-yyyy"
+    ws.Columns("A:L").AutoFit
+
+    p = outFolder & "\Master_" & Format$(Now, "yyyymmdd_hhnn") & ".xlsx"
+    Application.DisplayAlerts = False
+    wb.SaveAs Filename:=p, FileFormat:=51
+    wb.Close SaveChanges:=False
+    WriteMaster = p
+End Function
+
+' ====================================================================
+'  WORD LETTERS
+' ====================================================================
+Private Function MakeOneLetter(ByVal wd As Object, ByVal tplPath As String, _
+                               ByRef d As Deal, ByVal outPath As String) As String
+    Dim doc As Object
+    On Error GoTo fail
+
+    Set doc = wd.Documents.Add(Template:=tplPath)
+
+    ReplaceToken doc, "[[ClientName]]", d.ClientName
+    ReplaceToken doc, "[[RIM]]", d.RIM
+    ReplaceToken doc, "[[RefNo]]", d.RefNo
+    ReplaceToken doc, "[[SettlementDate]]", FmtDate(d.SettlementDate)
+    ReplaceToken doc, "[[MaturityDate]]", FmtDate(d.MaturityDate)
+    ReplaceToken doc, "[[ValueDate]]", FmtDate(d.ValueDate)
+    ReplaceToken doc, "[[Notional]]", Format$(d.Notional, NUM_FORMAT)
+    ReplaceToken doc, "[[ClientRate]]", Format$(d.ClientRate, RATE_FORMAT)
+    ReplaceToken doc, "[[EGPAcc]]", d.EGPAcc
+    ReplaceToken doc, "[[USDAcc]]", d.USDAcc
+
+    If CLEAR_HIGHLIGHT Then doc.Content.HighlightColorIndex = 0
+
+    If InStr(doc.Content.Text, "[[") > 0 Then
+        AddLog "WARNING " & d.RefNo & ": some [[tokens]] are still in the letter (check the template)"
+    End If
+
+    doc.SaveAs2 FileName:=outPath, FileFormat:=16
+    If MAKE_PDF Then
+        doc.ExportAsFixedFormat OutputFileName:=Replace(outPath, ".docx", ".pdf"), ExportFormat:=17
+    End If
+    doc.Close 0
+    Exit Function
+
+fail:
+    MakeOneLetter = Err.Description
+    On Error Resume Next
+    If Not doc Is Nothing Then doc.Close 0
+End Function
+
+Private Sub ReplaceToken(ByVal doc As Object, ByVal token As String, ByVal newText As String)
+    Dim sr As Object, r As Object
+    For Each sr In doc.StoryRanges
+        Set r = sr
+        Do While Not r Is Nothing
+            With r.Find
+                .ClearFormatting
+                .Replacement.ClearFormatting
+                .Text = token
+                .Replacement.Text = newText
+                .Replacement.Font.Color = -16777216      ' automatic (black)
+                .Forward = True
+                .Wrap = 0
+                .Format = True
+                .MatchCase = True
+                .MatchWildcards = False
+                .Execute Replace:=2
+            End With
+            Set r = r.NextStoryRange
+        Loop
+    Next sr
+End Sub
+
+Private Function FmtDate(ByVal d As Date) As String
+    Dim m As Variant
+    If d = 0 Then Exit Function
+    m = Array("January", "February", "March", "April", "May", "June", "July", _
+              "August", "September", "October", "November", "December")
+    FmtDate = Right$("0" & Day(d), 2) & " " & m(Month(d) - 1) & " " & Year(d)
+End Function
+
+Private Function SafeName(ByVal s As String) As String
+    Dim i As Long, ch As String, o As String
+    For i = 1 To Len(s)
+        ch = Mid$(s, i, 1)
+        If ch Like "[A-Za-z0-9 ._-]" Or AscW(ch) > 127 Or AscW(ch) < 0 Then
+            o = o & ch
+        Else
+            o = o & "_"
+        End If
+    Next i
+    SafeName = Left$(Trim$(o), 120)
+End Function
+
+' ====================================================================
+'  LOG
+' ====================================================================
+Private Sub AddLog(ByVal s As String)
+    mLog = mLog & Format$(Now, "hh:nn:ss") & "  " & s & vbCrLf
+End Sub
+
+Private Sub WriteLog(ByVal folder As String)
+    Dim f As Integer
+    On Error Resume Next
+    f = FreeFile
+    Open folder & "\log.txt" For Output As #f
+    Print #f, mLog
+    Close #f
+End Sub
