@@ -71,7 +71,7 @@ Public Sub RunBatch(ByVal clientFolder As String, ByVal tplBuy As String, ByVal 
 
     LoadHolidays
     If mHolidays.Count = 0 Then
-        If MsgBox("The Holidays sheet has no dates yet." & vbCrLf & _
+        If MsgBox("The holidays list has no dates yet (use Edit holidays in the window)." & vbCrLf & _
                   "Settlement dates will only skip Friday, Saturday and Sunday." & vbCrLf & vbCrLf & _
                   "Continue anyway?", vbYesNo + vbExclamation, "Holidays") = vbNo Then Exit Sub
     End If
@@ -173,29 +173,60 @@ End Function
 ' ====================================================================
 '  HOLIDAYS  (sheet "Holidays" of this workbook, dates in column A)
 ' ====================================================================
+Public Function HolidaysPath() As String
+    Dim d As String
+    d = Environ$("APPDATA") & "\FXContractTool"
+    On Error Resume Next
+    MkDir d
+    On Error GoTo 0
+    HolidaysPath = d & "\Holidays.xlsx"
+End Function
+
+' Makes the holidays file if it does not exist yet
+Private Sub EnsureHolidaysFile()
+    Dim p As String, wb As Workbook
+    p = HolidaysPath()
+    If Dir(p) <> "" Then Exit Sub
+    Application.DisplayAlerts = False
+    Set wb = Workbooks.Add
+    With wb.Worksheets(1)
+        .Name = "Holidays"
+        .Range("A1").Value = "Holiday date (Egypt + US) - one per row, from the next row down"
+        .Range("A1").Font.Bold = True
+        .Columns(1).ColumnWidth = 60
+        .Range("A2:A500").NumberFormat = "dd-mmm-yyyy"
+    End With
+    wb.SaveAs Filename:=p, FileFormat:=51
+    wb.Close SaveChanges:=False
+    Application.DisplayAlerts = True
+End Sub
+
+Public Sub OpenHolidays()
+    EnsureHolidaysFile
+    Workbooks.Open HolidaysPath()
+    MsgBox "Type the holiday dates (Egypt and US) in column A, then save and close the file.", vbInformation, "Holidays"
+End Sub
+
 Private Sub LoadHolidays()
-    Dim ws As Worksheet, r As Long, lastR As Long, v As Variant
+    Dim wb As Workbook, ws As Worksheet, r As Long, lastR As Long, v As Variant
+    Dim w As Workbook, wasOpen As Boolean, p As String
     Set mHolidays = CreateObject("Scripting.Dictionary")
 
-    On Error Resume Next
-    Set ws = ThisWorkbook.Worksheets("Holidays")
-    On Error GoTo 0
-
-    If ws Is Nothing Then
-        Set ws = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count))
-        ws.Name = "Holidays"
-        ws.Range("A1").Value = "Holiday date (Egypt + US)"
-        ws.Range("A1").Font.Bold = True
-        ws.Columns(1).ColumnWidth = 26
-        ws.Range("A2:A400").NumberFormat = "dd-mmm-yyyy"
-    End If
+    EnsureHolidaysFile
+    p = HolidaysPath()
+    For Each w In Workbooks
+        If StrComp(w.FullName, p, vbTextCompare) = 0 Then Set wb = w: wasOpen = True: Exit For
+    Next w
+    If wb Is Nothing Then Set wb = Workbooks.Open(Filename:=p, ReadOnly:=True)
+    Set ws = wb.Worksheets(1)
 
     lastR = ws.Cells(ws.Rows.Count, 1).End(-4162).Row     ' xlUp
     For r = 2 To lastR
         v = ws.Cells(r, 1).Value2
         If VarType(v) = vbDouble Then mHolidays(CLng(Int(v))) = True
     Next r
-    AddLog "Holidays loaded: " & mHolidays.Count
+    If Not wasOpen Then wb.Close SaveChanges:=False
+    AddLog "Holidays loaded: " & mHolidays.Count & "  (" & p & ")"
 End Sub
 
 Private Function IsBusinessDay(ByVal d As Date) As Boolean

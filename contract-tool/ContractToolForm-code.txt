@@ -5,6 +5,7 @@ Private WithEvents btnClose As MSForms.CommandButton
 Private WithEvents btnB1 As MSForms.CommandButton
 Private WithEvents btnB2 As MSForms.CommandButton
 Private WithEvents btnB3 As MSForms.CommandButton
+Private WithEvents btnHol As MSForms.CommandButton
 Private txtFolder As MSForms.TextBox
 Private txtBuy As MSForms.TextBox
 Private txtSell As MSForms.TextBox
@@ -32,6 +33,8 @@ Private Sub UserForm_Initialize()
     Set btnRun = AddBtn("btnRun", "Create letters", 12, 160, 140)
     btnRun.Font.Bold = True
     btnRun.Height = 28
+    Set btnHol = AddBtn("btnHol", "Edit holidays...", 160, 160, 120)
+    btnHol.Height = 28
     Set btnClose = AddBtn("btnClose", "Close", 392, 160, 80)
     btnClose.Height = 28
 
@@ -99,6 +102,10 @@ Private Sub btnB3_Click()
     Dim p As String
     p = PickTemplate("Select the Offer to Sell Word template")
     If p <> "" Then txtSell.Text = p
+End Sub
+
+Private Sub btnHol_Click()
+    OpenHolidays
 End Sub
 
 Private Sub btnClose_Click()
