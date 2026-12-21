@@ -565,12 +565,7 @@ Private Sub FillHighlighted(ByVal doc As Object, ByRef d As Deal)
         End If
 
         st0 = rng.Start
-        If isAcc Then
-            p = InStr(u, "X IN CELL")
-            If p > 0 Then
-                rng.SetRange rng.Start + p - 1, rng.End
-            End If
-        End If
+        ' account placeholders: the whole highlighted text becomes just the number
         rng.Text = v
         rng.SetRange st0, rng.End           ' whole placeholder incl. the label
         rng.HighlightColorIndex = 0
