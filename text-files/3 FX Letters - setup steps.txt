@@ -1,0 +1,56 @@
+FX LETTERS TOOL - SETUP ON ANOTHER PC
+=====================================
+
+WHAT YOU NEED
+- Windows with Excel 365 and Word installed.
+- These 2 text files from the email:
+    1 FX Letters - module code.txt
+    2 FX Letters - form code.txt
+- The two Word templates (Annex to Buy and Annex to Sell) and the client Excel files.
+- Macros allowed in Excel. If IT blocks them, ask IT first.
+
+STEP 1 - CREATE THE PERSONAL WORKBOOK (skip if you already have one)
+1. In Excel: View > Macros > Record Macro.
+2. Store macro in: Personal Macro Workbook. Click OK.
+3. View > Macros > Stop Recording.
+
+STEP 2 - PASTE THE MODULE CODE
+1. Press Alt+F11 to open the Visual Basic editor.
+2. In the left panel, find VBAProject (PERSONAL.XLSB). Press Ctrl+R if the panel is hidden.
+3. Right-click it > Insert > Module. A blank code window opens.
+4. Open "1 FX Letters - module code.txt" in Notepad. Press Ctrl+A, then Ctrl+C.
+5. Click inside the blank module window and press Ctrl+V.
+   (Faster alternative: rename the .txt file to ContractTool.bas, then in the editor use File > Import File and pick it.)
+
+STEP 3 - CREATE THE WINDOW (USERFORM) AND PASTE ITS CODE
+1. Right-click VBAProject (PERSONAL.XLSB) > Insert > UserForm.
+2. Press F4 to show Properties. Set (Name) to exactly:  frmContractTool
+3. Double-click the empty form. A code window opens for the form.
+   Select everything in it (Ctrl+A) and delete it.
+4. Open "2 FX Letters - form code.txt" in Notepad. Ctrl+A, Ctrl+C.
+5. Paste it (Ctrl+V) into the form's code window.
+   Important: this goes in the form's own code window, not in a module.
+   (The error "Only valid in object module" means it was pasted into a module.)
+
+STEP 4 - CHECK AND SAVE
+1. In the editor: Debug > Compile VBAProject. If the menu item is greyed out, it compiled fine.
+2. Press Ctrl+S, close the editor.
+3. When you close Excel, click Save if it asks about the Personal Macro Workbook.
+
+STEP 5 - ADD THE BUTTON
+1. File > Options > Quick Access Toolbar.
+2. Choose commands from: Macros.
+3. Pick  PERSONAL.XLSB!RunContractTool  > Add > OK.
+
+STEP 6 - FIRST RUN
+1. Close all client Excel files.
+2. Click the new button. The "FX Offer Letters" window opens.
+3. Browse to the client folder and the two Word templates. It remembers them next time.
+4. Click Create letters. A dated folder appears inside the client folder with:
+     Master workbook, log.txt, a Word folder and a PDF folder.
+
+NOTES
+- Each client workbook needs a sheet called "Sales Sheet". The tool adds a "Holidays" sheet
+  (US bank holidays) if missing. Add the Egypt holiday dates to that sheet.
+- Settlement date = maturity minus 2 business days. Working days are Monday to Thursday.
+- If a letter looks wrong, open log.txt in the output folder.
