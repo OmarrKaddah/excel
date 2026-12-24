@@ -7,19 +7,17 @@ Public Sub MakeGuideSheets()
     Dim wb As Workbook
     Set wb = ActiveWorkbook
 
-    MakeBox wb, "How to - Setup", "Setup Steps (one time only)", Array( _
-        "Right-click the file > Properties > tick Unblock, open it and click Enable Content", _
-        "View > Macros > Record Macro > store in Personal Macro Workbook > OK, then Stop Recording", _
-        "Press Alt+F11", _
-        "Drag ContractTool and frmContractTool onto VBAProject (PERSONAL.XLSB)", _
-        "Press Ctrl+S and close the editor", _
-        "File > Options > Quick Access Toolbar > Choose commands from: Macros", _
-        "Select PERSONAL.XLSB!RunContractTool > Add > OK")
+    MakeBox wb, "How to - Setup", "Add the button (one time only)", Array( _
+        "Unzip and save this file in a folder where it will stay, e.g. Documents", _
+        "Right-click it > Properties > tick Unblock, then open it and click Enable Content", _
+        "File > Options > Quick Access Toolbar", _
+        "Choose commands from: Macros", _
+        "Select RunContractTool > Add > OK")
 
     MakeBox wb, "How to - Use", "Steps", Array( _
         "Put all client files in one folder and close them", _
         "Make sure each Client Rate shows a number and the file is saved", _
-        "Click the tool button at the top of Excel", _
+        "Click the new button at the top of Excel", _
         "Choose the client folder and the two Word templates", _
         "Add Egypt holidays using Edit holidays", _
         "Click Create letters", _
