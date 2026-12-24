@@ -367,7 +367,7 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
     Dim cName As String, rim As String, egp As String, usd As String
     Dim vDate As Date
     Dim r As Long, lastRow As Long, n As Long
-    Dim vN As Variant, vM As Variant, vR As Variant, dM As Double
+    Dim vN As Variant, vM As Variant, vR As Variant, dM As Double, nVal As Double, tx As String
     Dim side As String, useBuyTpl As Boolean
     Dim d As Deal
 
@@ -432,14 +432,14 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
     lastRow = ws.UsedRange.Row + ws.UsedRange.Rows.Count - 1
     For r = hdr.Row + 1 To lastRow
         vN = ws.Cells(r, hdr.Column).Value2
-        If VarType(vN) <> vbDouble Then Exit For
+        If Not ToNum(vN, nVal) Then Exit For
         n = n + 1
         vM = ws.Cells(r, cM.Column).Value2
         vR = ws.Cells(r, cR.Column).Value2
         d.ClientName = cName
         d.RIM = rim
         d.DealNo = n
-        d.Notional = CDbl(vN)
+        d.Notional = nVal
         d.ValueDate = vDate
         d.EGPAcc = egp
         d.USDAcc = usd
@@ -447,10 +447,31 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
         d.Side = side
         d.UseBuyTpl = useBuyTpl
         d.HasRate = ToNum(vR, d.ClientRate)
-        d.HasMat = ToNum(vM, dM)
+        If Not d.HasRate Then
+            ' second try: the text exactly as shown on screen (handles feed/text-formatted cells)
+            tx = ""
+            On Error Resume Next
+            tx = ws.Cells(r, cR.Column).Text
+            On Error GoTo fail
+            If Left$(tx, 1) <> "#" Then d.HasRate = ToNum(tx, d.ClientRate)
+        End If
+        If VarType(vM) = vbString Then
+            If IsDate(vM) Then dM = CDbl(CDate(vM)): d.HasMat = True
+        End If
+        If Not d.HasMat Then d.HasMat = ToNum(vM, dM)
+        If Not d.HasMat Then
+            tx = ""
+            On Error Resume Next
+            tx = ws.Cells(r, cM.Column).Text
+            On Error GoTo fail
+            If Left$(tx, 1) <> "#" Then d.HasMat = ToNum(AsDateText(tx), dM)
+        End If
+        If d.HasMat Then
+            If dM < 36526 Or dM > 73050 Then d.HasMat = False ' not a plausible date (2000-2099)
+        End If
         If d.HasMat Then d.MaturityDate = CDate(dM) Else d.MaturityDate = 0
-        If Not d.HasRate Then AddLog fileName & " deal " & n & " (row " & r & "): Client Rate not readable (" & TypeName(vR) & ") - placeholder kept"
-        If Not d.HasMat Then AddLog fileName & " deal " & n & " (row " & r & "): Maturity Date not readable (" & TypeName(vM) & ") - placeholder kept"
+        If Not d.HasRate Then AddLog fileName & " deal " & n & " (row " & r & "): Client Rate not readable - " & Describe(vR, ws.Cells(r, cR.Column)) & " - placeholder kept"
+        If Not d.HasMat Then AddLog fileName & " deal " & n & " (row " & r & "): Maturity Date not readable - " & Describe(vM, ws.Cells(r, cM.Column)) & " - placeholder kept"
         AddDeal d
     Next r
     AddLog fileName & ": " & n & " deal row(s) read"
@@ -465,17 +486,75 @@ fail:
     Resume done
 End Sub
 
-' Reads a number from a cell value: real number, or text like "55.69" / "55,69".
+' Reads a number from a cell value: a real number, or text such as "55.69",
+' "55,69", "1,234.56", "EGP 55.69", with spaces / non-breaking spaces,
+' or Arabic-Indic digits (as some data feeds deliver them).
 Private Function ToNum(ByVal v As Variant, ByRef out As Double) As Boolean
-    Dim t As String
+    Dim t As String, i As Long, ch As String, o As String, c As Long
+    Dim lastDot As Long, lastCom As Long, nCom As Long
     out = 0
     If IsError(v) Or IsEmpty(v) Then Exit Function
     If VarType(v) = vbDouble Or VarType(v) = vbCurrency Or VarType(v) = vbDate Or VarType(v) = vbSingle Or VarType(v) = vbLong Or VarType(v) = vbInteger Then
-        out = CDbl(v): ToNum = True: Exit Function
+        out = CDbl(v): ToNum = (out <> 0): Exit Function
     End If
-    t = Trim$(Replace(CStr(v), ",", ""))
-    If Len(t) > 0 Then
-        If IsNumeric(t) Then out = Val(t): ToNum = (out <> 0)
+    t = CStr(v)
+    For i = 1 To Len(t)
+        ch = Mid$(t, i, 1)
+        c = AscW(ch): If c < 0 Then c = c + 65536
+        Select Case c
+            Case 48 To 57, 46, 44, 45: o = o & ch
+            Case 1632 To 1641: o = o & Chr$(48 + c - 1632)      ' Arabic-Indic digits
+            Case 1776 To 1785: o = o & Chr$(48 + c - 1776)      ' Persian digits
+            Case 1643: o = o & "."                               ' Arabic decimal separator
+            Case 1644: o = o & ","                               ' Arabic thousands separator
+        End Select
+    Next i
+    If Len(o) = 0 Then Exit Function
+    lastDot = InStrRev(o, "."): lastCom = InStrRev(o, ",")
+    nCom = Len(o) - Len(Replace(o, ",", ""))
+    If lastDot > 0 And lastCom > 0 Then
+        If lastCom > lastDot Then
+            o = Replace(Replace(o, ".", ""), ",", ".")     ' 1.234,56
+        Else
+            o = Replace(o, ",", "")                         ' 1,234.56
+        End If
+    ElseIf lastCom > 0 Then
+        If nCom = 1 And Len(o) - lastCom <> 3 Then
+            o = Replace(o, ",", ".")                        ' 55,69
+        Else
+            o = Replace(o, ",", "")                         ' 1,234
+        End If
+    End If
+    If IsNumeric(o) Then out = Val(o): ToNum = (out <> 0)
+End Function
+
+' Turns text such as "28-Dec-26" into a date serial so ToNum can accept it.
+Private Function AsDateText(ByVal t As String) As Variant
+    On Error Resume Next
+    t = Trim$(t)
+    If IsDate(t) Then AsDateText = CDbl(CDate(t)) Else AsDateText = t
+End Function
+
+' Short description of a cell for log.txt when it cannot be read.
+Private Function Describe(ByVal v As Variant, ByVal cel As Object) As String
+    Dim s As String, i As Long, codes As String, shown As String
+    On Error Resume Next
+    If IsError(v) Then
+        Describe = "cell shows an Excel error": Exit Function
+    End If
+    s = CStr(v)
+    shown = cel.Text
+    For i = 1 To Len(s)
+        If i > 8 Then Exit For
+        codes = codes & AscW(Mid$(s, i, 1)) & " "
+    Next i
+    Describe = "type " & TypeName(v) & ", value '" & Left$(s, 25) & "' (length " & Len(s) & ", first char codes: " & Trim$(codes) & "), shown on screen '" & Left$(shown, 25) & "'"
+    If cel.HasFormula Then
+        If Len(s) = 0 Then
+            Describe = Describe & ", formula returns blank (its inputs, e.g. the Calc sheet / feed data, were empty when the file was opened - open the file, make sure the rate shows, save, close, run again)"
+        Else
+            Describe = Describe & ", cell contains a formula"
+        End If
     End If
 End Function
 
