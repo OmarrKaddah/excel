@@ -7,23 +7,32 @@ Public Sub MakeGuideSheets()
     Dim wb As Workbook
     Set wb = ActiveWorkbook
 
-    MakeBox wb, "How to - Setup", "Add the button (one time only)", Array( _
+    ' remove the sheet made by the older version
+    On Error Resume Next
+    Application.DisplayAlerts = False
+    wb.Worksheets("How to - Setup").Delete
+    Application.DisplayAlerts = True
+    On Error GoTo 0
+
+    MakeBox wb, "How to - Add Button", "Add to Quick Access (one time only)", Array( _
         "Unzip and save this file in a folder where it will stay, e.g. Documents", _
         "Right-click it > Properties > tick Unblock, then open it and click Enable Content", _
         "File > Options > Quick Access Toolbar", _
         "Choose commands from: Macros", _
         "Select RunContractTool > Add > OK")
 
-    MakeBox wb, "How to - Use", "Steps", Array( _
-        "Put all client files in one folder and close them", _
-        "Make sure each Client Rate shows a number and the file is saved", _
-        "Click the new button at the top of Excel", _
-        "Choose the client folder and the two Word templates", _
-        "Add Egypt holidays using Edit holidays", _
-        "Click Create letters", _
-        "Review the letters and log.txt in the new FX Letters folder")
+    MakeBox wb, "How to - Use", "Using the FX Offer Letters window", Array( _
+        "Make one copy of the sales sheet per client and put the copies in one folder", _
+        "Keep this tool file outside that folder, then save and close the client files", _
+        "Click the new button at the top of Excel to open the window", _
+        "Client files folder > Browse: pick the folder with the client files", _
+        "Offer to Purchase > Browse: pick that Word template (ADIB sells)", _
+        "Offer to Sell > Browse: pick that Word template (ADIB buys)", _
+        "Click Create letters and wait for the bar to finish", _
+        "Open the new FX Letters folder: Word, PDF, master sheet and log.txt", _
+        "Egypt holidays: add them in the Holidays sheet of each client file")
 
-    wb.Worksheets("How to - Setup").Activate
+    wb.Worksheets("How to - Add Button").Activate
     MsgBox "Done. Two guide sheets were added.", vbInformation, "FX Offer Letters"
 End Sub
 
