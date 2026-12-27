@@ -717,12 +717,7 @@ Private Function MakeOneLetter(ByVal wd As Object, ByVal tplPath As String, _
     Set doc = wd.Documents.Add(Template:=tplPath)
     FillHighlighted doc, d
     RemoveRedBrackets doc
-    TrimBracket doc, d.ClientName, "(", ")", True
-    TrimBracket doc, FmtDate(d.ValueDate), ")", "(", False
-    If d.HasMat Then
-        TrimBracket doc, FmtDate(d.MaturityDate), ")", "(", False
-        TrimBracket doc, FmtDate(d.SettlementDate), ")", "(", False
-    End If
+    RemoveLoneBrackets doc
     FixAccountLabel doc, d.EGPAcc
     FixAccountLabel doc, d.USDAcc
 
@@ -848,45 +843,46 @@ Private Sub RemoveRedBrackets(ByVal doc As Object)
     Next ch
 End Sub
 
-' Deletes a lone bracket next to a filled-in value, whatever its colour.
-' atStart = True looks before the value, False looks after it.
-' A matching pair such as (value) is left alone.
-Private Sub TrimBracket(ByVal doc As Object, ByVal v As String, ByVal ch As String, _
-                        ByVal partner As String, ByVal atStart As Boolean)
-    Dim rng As Object, pos As Long, other As Long, guard As Long
-    If Len(v) = 0 Then Exit Sub
-    Set rng = doc.Content
-    rng.Find.ClearFormatting
-    Do While rng.Find.Execute(FindText:=v, Forward:=True, Wrap:=0, Format:=False)
-        guard = guard + 1
-        If guard > 100 Then Exit Do
-        If atStart Then
-            pos = NextMark(doc, rng.Start - 1, -1)
-            other = NextMark(doc, rng.End, 1)
-        Else
-            pos = NextMark(doc, rng.End, 1)
-            other = NextMark(doc, rng.Start - 1, -1)
+' Deletes every ( or ) that has no partner on the same line, whatever its colour.
+' Matching pairs such as (USD) stay.
+Private Sub RemoveLoneBrackets(ByVal doc As Object)
+    Dim para As Object, t As String, c As String, i As Long, k As Long
+    Dim opened As Collection, lone As Collection
+    For Each para In doc.Paragraphs
+        t = para.Range.Text
+        If InStr(t, "(") > 0 Or InStr(t, ")") > 0 Then
+            Set opened = New Collection
+            Set lone = New Collection
+            For i = 1 To Len(t) + 1
+                If i > Len(t) Then c = vbCr Else c = Mid$(t, i, 1)
+                If c = "(" Then
+                    opened.Add i
+                ElseIf c = ")" Then
+                    If opened.Count > 0 Then
+                        opened.Remove opened.Count
+                    ElseIf i > 3 Then          ' keeps list marks like a) or 1)
+                        lone.Add i
+                    End If
+                ElseIf c = vbCr Or c = Chr$(11) Or c = Chr$(7) Then   ' end of line
+                    Do While opened.Count > 0
+                        k = 1
+                        Do While k <= lone.Count
+                            If lone(k) > opened(1) Then Exit Do
+                            k = k + 1
+                        Loop
+                        If k > lone.Count Then lone.Add opened(1) Else lone.Add opened(1), Before:=k
+                        opened.Remove 1
+                    Loop
+                End If
+            Next i
+            For k = lone.Count To 1 Step -1    ' from the end, so positions stay right
+                With para.Range.Characters(lone(k))
+                    If .Text = "(" Or .Text = ")" Then .Delete
+                End With
+            Next k
         End If
-        If CharAt(doc, pos) = ch And CharAt(doc, other) <> partner Then doc.Range(pos, pos + 1).Delete
-        rng.Collapse 0
-    Loop
+    Next para
 End Sub
-
-' First position from pos (going by stp) that is not a space.
-Private Function NextMark(ByVal doc As Object, ByVal pos As Long, ByVal stp As Long) As Long
-    Dim c As String, i As Long
-    For i = 1 To 5
-        c = CharAt(doc, pos)
-        If c <> " " And c <> Chr$(160) And c <> vbTab Then Exit For
-        pos = pos + stp
-    Next i
-    NextMark = pos
-End Function
-
-Private Function CharAt(ByVal doc As Object, ByVal pos As Long) As String
-    If pos < 0 Or pos >= doc.Content.End Then Exit Function
-    CharAt = doc.Range(pos, pos + 1).Text
-End Function
 
 ' Makes every account line read  "A/C No. <number>".
 Private Sub FixAccountLabel(ByVal doc As Object, ByVal acc As String)
