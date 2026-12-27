@@ -386,7 +386,7 @@ End Function
 
 Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
     Dim wb As Workbook, w As Workbook, ws As Worksheet
-    Dim wasOpen As Boolean
+    Dim wasOpen As Boolean, clash As Boolean, tmp As String
     Dim hdr As Range, cM As Range, cR As Range
     Dim cName As String, rim As String, egp As String, usd As String
     Dim vDate As Date
@@ -403,10 +403,27 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
         End If
     Next w
     If wb Is Nothing Then
-        On Error Resume Next
-        Set wb = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=False, IgnoreReadOnlyRecommended:=True)
-        On Error GoTo fail
-        If wb Is Nothing Then Set wb = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=True)
+        ' Excel cannot open two files with the same name, so read a renamed temp copy then
+        clash = False
+        For Each w In Workbooks
+            If StrComp(w.Name, fileName, vbTextCompare) = 0 Then clash = True
+        Next w
+        If Not clash Then
+            On Error Resume Next
+            Set wb = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=False, IgnoreReadOnlyRecommended:=True)
+            If wb Is Nothing Then Set wb = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=True)
+            On Error GoTo fail
+        End If
+        If wb Is Nothing Then
+            tmp = Environ$("TEMP") & "\fxread_" & Format(Now, "hhnnss") & "_" & fileName
+            CreateObject("Scripting.FileSystemObject").CopyFile path, tmp, True
+            Set wb = Workbooks.Open(Filename:=tmp, UpdateLinks:=0, ReadOnly:=False, IgnoreReadOnlyRecommended:=True)
+            AddLog fileName & ": read from a temporary copy (same name already open, or the file would not open directly)"
+        End If
+        If wb Is Nothing Then
+            AddLog fileName & ": could not be opened - close it in Excel, give it a different name and run again"
+            GoTo done
+        End If
     End If
 
     Set ws = FindSalesSheet(wb, fileName)
@@ -501,6 +518,7 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
 done:
     On Error Resume Next
     If Not wb Is Nothing And Not wasOpen Then wb.Close SaveChanges:=False
+    If tmp <> "" Then Kill tmp
     Exit Sub
 
 fail:
