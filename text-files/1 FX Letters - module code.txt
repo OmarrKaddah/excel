@@ -655,7 +655,7 @@ Private Sub ComputeSettlementAndRef()
             Set mHolidays = mGlobalHol
         End If
         If mDeals(i).HasMat Then mDeals(i).SettlementDate = BackBusinessDays(mDeals(i).MaturityDate, SETTLE_DAYS_BACK)
-        mDeals(i).RefNo = mDeals(i).RIM & "-" & Format$(mDeals(i).DealNo, "00")
+        mDeals(i).RefNo = Format$(mDeals(i).DealNo, "00")
     Next i
 End Sub
 
@@ -726,6 +726,9 @@ Private Function MakeOneLetter(ByVal wd As Object, ByVal tplPath As String, _
 
     Set doc = wd.Documents.Add(Template:=tplPath)
     FillHighlighted doc, d
+    RemoveRedBrackets doc
+    FixAccountLabel doc, d.EGPAcc
+    FixAccountLabel doc, d.USDAcc
 
     doc.SaveAs2 FileName:=outPath, FileFormat:=16
     If MAKE_PDF Then
@@ -827,6 +830,57 @@ nxt:
     If InStr(doc.Content.Text, "cell S1") > 0 Or InStr(doc.Content.Text, "Column ") > 0 Then
         AddLog "WARNING " & d.RefNo & ": a placeholder may still be in the letter - please check it"
     End If
+End Sub
+
+' Deletes the red ( and ) left around placeholders in the templates.
+' Black brackets in the wording are kept.
+Private Sub RemoveRedBrackets(ByVal doc As Object)
+    Dim ch As Variant, rng As Object, c As Long, guard As Long
+    For Each ch In Array("(", ")")
+        Set rng = doc.Content
+        rng.Find.ClearFormatting
+        guard = 0
+        Do While rng.Find.Execute(FindText:=CStr(ch), Forward:=True, Wrap:=0, Format:=False)
+            guard = guard + 1
+            If guard > 500 Then Exit Do
+            c = rng.Font.TextColor.RGB
+            If c >= 0 Then
+                If (c And 255) >= 150 And ((c \ 256) And 255) < 90 And ((c \ 65536) And 255) < 90 Then rng.Text = ""
+            End If
+            rng.Collapse 0
+        Loop
+    Next ch
+End Sub
+
+' Makes every account line read  "A/C No. <number>".
+Private Sub FixAccountLabel(ByVal doc As Object, ByVal acc As String)
+    Dim rng As Object, pre As Object, gap As Object, t As String, rest As String
+    Dim p As Long, st As Long, guard As Long, gapStart As Long
+    If Len(acc) = 0 Then Exit Sub
+    Set rng = doc.Content
+    rng.Find.ClearFormatting
+    Do While rng.Find.Execute(FindText:=acc, Forward:=True, Wrap:=0, Format:=False)
+        guard = guard + 1
+        If guard > 100 Then Exit Do
+        st = rng.Start - 15
+        If st < 0 Then st = 0
+        Set pre = doc.Range(st, rng.Start)
+        t = pre.Text
+        p = InStrRev(UCase$(t), "A/C")
+        If p > 0 Then
+            rest = Mid$(t, p + 3)
+            ' only touch the gap if it holds nothing but spaces and "No."
+            If Len(Replace(Replace(Replace(Replace(Replace(UCase$(rest), "NO", ""), ".", ""), " ", ""), Chr$(160), ""), vbTab, "")) = 0 Then
+                gapStart = rng.Start - Len(rest)
+                Set gap = doc.Range(gapStart, rng.Start)
+                If gap.Text <> " No. " Then
+                    gap.Text = " No. "
+                    gap.Font.Bold = False
+                End If
+            End If
+        End If
+        rng.Collapse 0
+    Loop
 End Sub
 
 Private Function FmtDate(ByVal d As Date) As String
