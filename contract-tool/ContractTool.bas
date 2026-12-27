@@ -606,17 +606,7 @@ Private Sub ReadClientHolidays(ByVal wb As Workbook, ByVal fileName As String)
     On Error Resume Next
     Set wh = wb.Worksheets("Holidays")
     On Error GoTo 0
-    If wh Is Nothing Then
-        Set wh = wb.Worksheets.Add(After:=wb.Worksheets(wb.Worksheets.Count))
-        wh.Name = "Holidays"
-        FillDefaultHolidays wh
-        If Not wb.ReadOnly Then
-            wb.Save
-            AddLog fileName & ": no 'Holidays' sheet - created one with US bank holidays and saved the file"
-        Else
-            AddLog fileName & ": no 'Holidays' sheet - file is read-only, used the US defaults without saving"
-        End If
-    End If
+    If wh Is Nothing Then Exit Sub      ' the general list (Holidays.xlsx) is used instead
     Set dh = CreateObject("Scripting.Dictionary")
     lastR = wh.Cells(wh.Rows.Count, 1).End(-4162).Row
     For r = 1 To lastR

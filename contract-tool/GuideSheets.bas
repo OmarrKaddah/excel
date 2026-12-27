@@ -30,7 +30,7 @@ Public Sub MakeGuideSheets()
         "Offer to Sell > Browse: pick that Word template (ADIB buys)", _
         "Click Create letters and wait for the bar to finish", _
         "Open the new FX Letters folder: Word, PDF, master sheet and log.txt", _
-        "Egypt holidays: add them in the Holidays sheet of each client file")
+        "Egypt holidays: click Edit holidays... in the window and add the dates")
 
     wb.Worksheets("How to - Add Button").Activate
     MsgBox "Done. Two guide sheets were added.", vbInformation, "FX Offer Letters"

@@ -50,7 +50,7 @@ STEP 6 - FIRST RUN
      Master workbook, log.txt, a Word folder and a PDF folder.
 
 NOTES
-- Each client workbook needs a sheet called "Sales Sheet". The tool adds a "Holidays" sheet
-  (US bank holidays) if missing. Add the Egypt holiday dates to that sheet.
+- Each client workbook needs a sheet called "Sales Sheet". Holidays: click "Edit holidays..." in the
+  window and add the Egypt dates (US bank holidays are already there).
 - Settlement date = maturity minus 2 business days. Working days are Monday to Thursday.
 - If a letter looks wrong, open log.txt in the output folder.
