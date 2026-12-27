@@ -475,6 +475,9 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
         n = n + 1
         vM = ws.Cells(r, cM.Column).Value2
         vR = ws.Cells(r, cR.Column).Value2
+        ' reset per row: d and dM are reused, so nothing may carry over from the row above
+        d.HasRate = False: d.ClientRate = 0
+        d.HasMat = False: d.MaturityDate = 0: dM = 0
         d.ClientName = cName
         d.RIM = rim
         d.DealNo = n
