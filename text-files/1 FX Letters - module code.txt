@@ -717,6 +717,12 @@ Private Function MakeOneLetter(ByVal wd As Object, ByVal tplPath As String, _
     Set doc = wd.Documents.Add(Template:=tplPath)
     FillHighlighted doc, d
     RemoveRedBrackets doc
+    TrimBracket doc, d.ClientName, "(", ")", True
+    TrimBracket doc, FmtDate(d.ValueDate), ")", "(", False
+    If d.HasMat Then
+        TrimBracket doc, FmtDate(d.MaturityDate), ")", "(", False
+        TrimBracket doc, FmtDate(d.SettlementDate), ")", "(", False
+    End If
     FixAccountLabel doc, d.EGPAcc
     FixAccountLabel doc, d.USDAcc
 
@@ -841,6 +847,46 @@ Private Sub RemoveRedBrackets(ByVal doc As Object)
         Loop
     Next ch
 End Sub
+
+' Deletes a lone bracket next to a filled-in value, whatever its colour.
+' atStart = True looks before the value, False looks after it.
+' A matching pair such as (value) is left alone.
+Private Sub TrimBracket(ByVal doc As Object, ByVal v As String, ByVal ch As String, _
+                        ByVal partner As String, ByVal atStart As Boolean)
+    Dim rng As Object, pos As Long, other As Long, guard As Long
+    If Len(v) = 0 Then Exit Sub
+    Set rng = doc.Content
+    rng.Find.ClearFormatting
+    Do While rng.Find.Execute(FindText:=v, Forward:=True, Wrap:=0, Format:=False)
+        guard = guard + 1
+        If guard > 100 Then Exit Do
+        If atStart Then
+            pos = NextMark(doc, rng.Start - 1, -1)
+            other = NextMark(doc, rng.End, 1)
+        Else
+            pos = NextMark(doc, rng.End, 1)
+            other = NextMark(doc, rng.Start - 1, -1)
+        End If
+        If CharAt(doc, pos) = ch And CharAt(doc, other) <> partner Then doc.Range(pos, pos + 1).Delete
+        rng.Collapse 0
+    Loop
+End Sub
+
+' First position from pos (going by stp) that is not a space.
+Private Function NextMark(ByVal doc As Object, ByVal pos As Long, ByVal stp As Long) As Long
+    Dim c As String, i As Long
+    For i = 1 To 5
+        c = CharAt(doc, pos)
+        If c <> " " And c <> Chr$(160) And c <> vbTab Then Exit For
+        pos = pos + stp
+    Next i
+    NextMark = pos
+End Function
+
+Private Function CharAt(ByVal doc As Object, ByVal pos As Long) As String
+    If pos < 0 Or pos >= doc.Content.End Then Exit Function
+    CharAt = doc.Range(pos, pos + 1).Text
+End Function
 
 ' Makes every account line read  "A/C No. <number>".
 Private Sub FixAccountLabel(ByVal doc As Object, ByVal acc As String)
