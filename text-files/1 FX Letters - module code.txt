@@ -294,9 +294,7 @@ Private Sub ReadAllClients(ByVal folder As String)
 
     f = Dir(folder & "\*.xls*")
     Do While f <> ""
-        If Left$(f, 2) <> "~$" _
-           And LCase$(Left$(f, 6)) <> "master" _
-           And StrComp(f, ThisWorkbook.Name, vbTextCompare) <> 0 Then
+        If Left$(f, 2) <> "~$" And LCase$(Left$(f, 6)) <> "master" Then
             files.Add f
         End If
         f = Dir
