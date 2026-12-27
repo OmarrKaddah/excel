@@ -358,6 +358,32 @@ Private Function AsDate(ByVal v As Variant) As Date
     End If
 End Function
 
+' The sheet named Sales Sheet (ignoring extra spaces), else the first visible
+' sheet that has a 'Notional Amount' header.
+Private Function FindSalesSheet(ByVal wb As Workbook, ByVal fileName As String) As Worksheet
+    Dim sh As Worksheet, nm As String
+    For Each sh In wb.Worksheets
+        nm = LCase$(Replace(Replace(sh.Name, Chr$(160), ""), " ", ""))
+        If nm = "salessheet" Then Set FindSalesSheet = sh: Exit Function
+    Next sh
+    For Each sh In wb.Worksheets
+        If sh.Visible = -1 Then
+            If Not FindCell(sh.UsedRange, "Notional Amount*") Is Nothing Then
+                AddLog fileName & ": no sheet called 'Sales Sheet', using '" & sh.Name & "'"
+                Set FindSalesSheet = sh: Exit Function
+            End If
+        End If
+    Next sh
+End Function
+
+Private Function SheetList(ByVal wb As Workbook) As String
+    Dim sh As Object, t As String
+    For Each sh In wb.Sheets
+        t = t & "[" & sh.Name & "] "
+    Next sh
+    SheetList = t
+End Function
+
 Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
     Dim wb As Workbook, w As Workbook, ws As Worksheet
     Dim wasOpen As Boolean
@@ -383,11 +409,9 @@ Private Sub ReadOneClient(ByVal path As String, ByVal fileName As String)
         If wb Is Nothing Then Set wb = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=True)
     End If
 
-    On Error Resume Next
-    Set ws = wb.Worksheets("Sales Sheet")
-    On Error GoTo fail
+    Set ws = FindSalesSheet(wb, fileName)
     If ws Is Nothing Then
-        AddLog fileName & ": no sheet named 'Sales Sheet' - skipped"
+        AddLog fileName & ": no 'Sales Sheet' found - skipped. Opened: " & wb.FullName & " | sheets: " & SheetList(wb)
         GoTo done
     End If
 
